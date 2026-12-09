@@ -24,7 +24,7 @@ setHelp('Inicia sesión con la misma cuenta de Google en tus dos celulares para 
 setS('#9aa0a6','Sin sesión: solo local');
 
 // --- Utilidades ---
-const COLS=['clients','visits'];
+const COLS=['clients','visits','captations'];
 const LS={uid:'crm_fb_uid',snap:'crm_fb_snap',since:'crm_fb_since'};
 const lsGet=(k,f)=>{try{const v=localStorage.getItem(k);return v==null?f:JSON.parse(v);}catch(e){return f;}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){console.warn('No se pudo guardar el estado de sincronización',e);}};

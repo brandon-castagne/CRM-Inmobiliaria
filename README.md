@@ -1,18 +1,30 @@
 # Mi CRM de Clientes
 
-CRM personal para asesor inmobiliario: clientes, seguimientos, visitas y estadísticas.
+CRM personal para asesor inmobiliario: clientes, captaciones, seguimientos, visitas y reporte semanal de KPI.
 Las propiedades se registran solo por su código de la inmobiliaria (`DOM-000001`); fotos, fichas y PDF quedan en el sistema de la empresa.
 
 ## Qué incluye
 
-Pensado primero para el celular: botones grandes, navegación abajo con 4 pestañas y un botón **+** siempre a mano.
+Pensado primero para el celular, siempre en modo oscuro: botones grandes, navegación abajo con 5 pestañas y un botón **+** siempre a mano.
 
 - **Hoy:** saludo, contadores (atrasados, para hoy, visitas de la semana) y solo las listas que tienen algo. Si está todo al día, lo dice. El número rojo en la pestaña "Hoy" son los pendientes.
 - **Clientes:** buscador (nombre, celular, código DOM, zona, etiqueta) y filtros rápidos en chips: Activos, Pendientes, Calientes, cada etapa y Todos. Origen y orden en "Más filtros".
 - **Ficha del cliente:** WhatsApp y Llamar arriba; nombre, celular, origen e interés (🔥/🌤/❄) con un toque; etapa en botones; próximo seguimiento con atajos (Hoy, Mañana, 3 días, 1 semana); qué busca y notas. Los datos secundarios (celular 2, dormitorios, forma de pago, etiquetas) quedan en "Más datos". Propiedades por código, botón **Agendar visita** e historial. El botón **Guardar** está abajo, al alcance del pulgar.
+- **Captación:** los inmuebles que estás captando y con qué propietario (nombre y celular con WhatsApp/Llamar), cómo la conseguiste, operación, tipo, zona, dirección, precio, código DOM cuando ya está publicada, exclusiva, etapa (Prospecto → Contactado → Visita → Documentos → Captada → Cerrada / Perdida), fecha de captación, próximo seguimiento, documentos recibidos (folio real, testimonio, plano, impuestos, CI, catastro), notas e historial. Los seguimientos de captaciones también aparecen en **Hoy**.
 - **Visitas:** agenda por cliente y código; el botón + crea una visita. Las que quedaron sin marcar muestran "¿Se realizó?".
-- **Reportes:** clientes nuevos, cierres, comisión, tasa de cierre, embudo, origen y motivos de pérdida.
-- **Ajustes** (icono arriba a la derecha): tu nombre, saludo de WhatsApp, tipo de cambio, comisión, tema, inicio de sesión para sincronizar, respaldos y exportación a Excel (CSV).
+- **Reportes → Semanal** (lunes a domingo, para el reporte del domingo): los 4 KPI del líder (**captaciones, clientes nuevos, visitas y cierres**) comparados con la semana anterior, las últimas 8 semanas, tortas de clientes nuevos por origen, visitas por estado y captaciones por tipo, y la lista de captaciones y cierres. Con las flechas ves semanas anteriores.
+  - **Compartir imagen del reporte:** genera una imagen con los KPI y las tortas para mandarla por WhatsApp.
+  - **Enviar resumen por WhatsApp:** el mismo reporte en texto.
+  - **Excel: KPI de las últimas 12 semanas** y **Excel: detalle de esta semana** (una fila por captación, cliente, visita o cierre, con su origen/estado/tipo) para armar tus propias tortas.
+- **Reportes → General:** por mes o año: captaciones, clientes nuevos, visitas, cierres, comisión, tasa de cierre, embudos y motivos de pérdida.
+
+### Cómo se cuentan los KPI
+
+- **Captaciones:** las que pasaron a "Captada" (o "Cerrada") con fecha de captación en esa semana.
+- **Clientes nuevos:** los creados en esa semana.
+- **Visitas:** las de esa semana que no fueron canceladas (se indica cuántas se realizaron).
+- **Cierres:** clientes en etapa "Cerrado" con fecha de cierre en esa semana.
+- **Ajustes** (icono arriba a la derecha): tu nombre (sale en el reporte), saludo de WhatsApp, tipo de cambio, comisión, inicio de sesión para sincronizar, respaldos y exportación de clientes y captaciones a Excel (CSV).
 - El botón **atrás** del celular cierra la ficha abierta y avisa si hay cambios sin guardar.
 
 ### Códigos de propiedad
@@ -48,4 +60,4 @@ Ahorro de datos: al abrir la app se consulta un solo documento pequeño y se baj
 
 ## Al publicar cambios
 
-Cambia el número de `CACHE` en `service-worker.js` (por ejemplo `crm-clientes-v11`) para que los celulares reciban el aviso de versión nueva.
+Cambia el número de `CACHE` en `service-worker.js` (por ejemplo `crm-clientes-v12`) para que los celulares reciban el aviso de versión nueva.

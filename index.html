@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f766e" />
+  <meta name="theme-color" content="#0d1b19" />
+  <meta name="color-scheme" content="dark" />
   <title>Mi CRM de Clientes</title>
   <meta name="description" content="CRM personal de clientes para asesor inmobiliario" />
   <link rel="stylesheet" href="styles.css" />
@@ -12,7 +13,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="Mi CRM" />
 </head>
 <body>
@@ -29,6 +30,10 @@
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
       <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v12h14V9"/></symbol>
     </defs>
   </svg>
@@ -64,6 +69,14 @@
       <div id="clientList" class="list"></div>
     </section>
 
+    <!-- CAPTACIONES -->
+    <section id="captView" class="view">
+      <div class="search"><svg><use href="#i-search"/></svg><input id="captSearch" type="search" placeholder="Buscar propietario, celular, DOM, zona…" autocomplete="off" enterkeyhint="search" /></div>
+      <div class="chips" id="captFilters" role="tablist" aria-label="Filtro de captaciones"></div>
+      <p id="captCount" class="muted small count"></p>
+      <div id="captList" class="list"></div>
+    </section>
+
     <!-- VISITAS -->
     <section id="visitsView" class="view">
       <div class="segmented" id="visitTabs"><button data-v="next" class="on">Próximas</button><button data-v="past">Anteriores</button></div>
@@ -72,14 +85,43 @@
 
     <!-- REPORTES -->
     <section id="statsView" class="view">
-      <div class="segmented" id="statsPeriod">
-        <button data-p="month" class="on">Este mes</button><button data-p="prev">Mes pasado</button><button data-p="year">Año</button><button data-p="all">Todo</button>
+      <div class="segmented" id="reportTabs"><button data-r="week" class="on">Semanal</button><button data-r="general">General</button></div>
+
+      <div id="weekReport">
+        <div class="week-nav">
+          <button type="button" class="icon-btn" id="weekPrev" aria-label="Semana anterior"><svg><use href="#i-left"/></svg></button>
+          <div><strong id="weekLabel"></strong><small id="weekSub" class="muted"></small></div>
+          <button type="button" class="icon-btn" id="weekNext" aria-label="Semana siguiente"><svg><use href="#i-right"/></svg></button>
+        </div>
+        <div class="kpis kpis-week" id="weekKpis"></div>
+        <div class="card"><h3>Últimas 8 semanas</h3><p class="muted small trend-hint">Toca una barra para ver esa semana.</p><div id="weekTrend" class="trend"></div></div>
+        <div class="card"><h3>Clientes nuevos por origen</h3><div id="pieSource"></div></div>
+        <div class="card"><h3>Visitas por estado</h3><div id="pieVisits"></div></div>
+        <div class="card"><h3>Captaciones por tipo de inmueble</h3><div id="pieCapt"></div></div>
+        <div class="block" id="weekCaptBlock"><h3>Captaciones de la semana</h3><div id="weekCaptList" class="list"></div></div>
+        <div class="block" id="weekCloseBlock"><h3>Cierres de la semana</h3><div id="weekCloseList" class="list"></div></div>
+        <div class="card send-card">
+          <h3>Enviar a tu líder</h3>
+          <div class="stack">
+            <button class="primary big" id="shareImage"><svg><use href="#i-share"/></svg> Compartir imagen del reporte</button>
+            <button class="secondary" id="shareText">💬 Enviar resumen por WhatsApp</button>
+            <button class="secondary" id="csvWeeks">📊 Excel: KPI de las últimas 12 semanas</button>
+            <button class="secondary" id="csvWeekDetail">📄 Excel: detalle de esta semana</button>
+          </div>
+          <p class="muted small">Con los archivos de Excel puedes armar tus propias tortas: cada fila trae el origen, el estado o el tipo.</p>
+        </div>
       </div>
-      <div class="kpis" id="statsKpis"></div>
-      <div class="card"><h3>Embudo actual</h3><div id="funnel" class="bars"></div></div>
-      <div class="card"><h3>De dónde llegan los clientes nuevos</h3><div id="bySource" class="bars"></div></div>
-      <div class="block"><h3>Cierres del periodo</h3><div id="closingsList" class="list"></div></div>
-      <div class="card"><h3>Motivos de pérdida</h3><div id="lostReasons" class="bars"></div></div>
+
+      <div id="generalReport" hidden>
+        <div class="segmented" id="statsPeriod">
+          <button data-p="month" class="on">Este mes</button><button data-p="prev">Mes pasado</button><button data-p="year">Año</button><button data-p="all">Todo</button>
+        </div>
+        <div class="kpis" id="statsKpis"></div>
+        <div class="card"><h3>Embudo de clientes</h3><div id="funnel" class="bars"></div></div>
+        <div class="card"><h3>Embudo de captaciones</h3><div id="captFunnel" class="bars"></div></div>
+        <div class="block"><h3>Cierres del periodo</h3><div id="closingsList" class="list"></div></div>
+        <div class="card"><h3>Motivos de pérdida (clientes)</h3><div id="lostReasons" class="bars"></div></div>
+      </div>
     </section>
 
     <!-- AJUSTES -->
@@ -96,10 +138,6 @@
         <label class="check"><input type="checkbox" id="setAutoLog" /> Anotar en el historial cada vez que toco WhatsApp o Llamar</label>
         <button class="primary" type="submit">Guardar ajustes</button>
       </form>
-      <div class="card">
-        <h3>Tema</h3>
-        <div class="segmented" id="themeTabs"><button data-t="auto">Automático</button><button data-t="light">Claro</button><button data-t="dark">Oscuro</button></div>
-      </div>
       <div class="card" id="syncBox">
         <h3>Sincronización</h3>
         <p class="muted small" id="syncHelp">Sin sesión, los datos quedan solo en este celular. Descarga un respaldo de vez en cuando.</p>
@@ -110,7 +148,8 @@
         <div class="stack">
           <button class="secondary" id="exportJson">Descargar respaldo</button>
           <button class="secondary" id="importJsonBtn">Restaurar respaldo</button><input type="file" id="importJson" accept=".json,application/json" hidden />
-          <button class="secondary" id="exportCsv">Exportar a Excel (CSV)</button>
+          <button class="secondary" id="exportCsv">Exportar clientes a Excel (CSV)</button>
+          <button class="secondary" id="exportCaptCsv">Exportar captaciones a Excel (CSV)</button>
           <button class="danger" id="wipeAll">Borrar todos los datos de este celular</button>
         </div>
       </div>
@@ -123,6 +162,7 @@
   <nav class="tabbar" aria-label="Navegación">
     <button data-view="todayView" class="on"><svg><use href="#i-today"/></svg>Hoy<b class="dot-count" id="todayCount" hidden></b></button>
     <button data-view="clientsView"><svg><use href="#i-users"/></svg>Clientes</button>
+    <button data-view="captView"><svg><use href="#i-key"/></svg>Captación</button>
     <button data-view="visitsView"><svg><use href="#i-cal"/></svg>Visitas</button>
     <button data-view="statsView"><svg><use href="#i-chart"/></svg>Reportes</button>
   </nav>
@@ -206,7 +246,7 @@
           <input id="codeNote" placeholder="Nota del código (opcional)" maxlength="120" />
           <p id="codeError" class="warn small" hidden></p>
           <div id="codeList" class="codes"></div>
-          <button type="button" class="secondary full" id="visitFromClient" hidden>📅 Agendar visita</button>
+          <button type="button" class="secondary full" id="visitFromClient">📅 Agendar visita</button>
         </section>
 
         <section class="group" id="historyBox">
@@ -220,6 +260,87 @@
         </section>
 
         <button type="button" class="danger full" id="deleteClient" hidden>Eliminar cliente</button>
+      </div>
+      <footer class="sheet-foot"><button type="submit" class="primary full big">Guardar</button></footer>
+    </form>
+  </dialog>
+
+  <!-- FICHA DE CAPTACIÓN -->
+  <dialog id="captDialog" class="sheet">
+    <form id="captForm" method="dialog" novalidate>
+      <header class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg><use href="#i-x"/></svg></button>
+        <h2 id="qTitle">Nueva captación</h2>
+      </header>
+      <div class="sheet-body">
+        <input type="hidden" id="qId" />
+        <div id="qContactBar" class="contact-bar"></div>
+
+        <section class="group">
+          <h3>Propietario</h3>
+          <label>Nombre del propietario*<input id="qName" maxlength="100" autocomplete="off" autocapitalize="words" enterkeyhint="next" /></label>
+          <label>Celular*<input id="qPhone" type="tel" inputmode="tel" maxlength="20" placeholder="7XXXXXXX" autocomplete="off" /></label>
+          <p id="qDupWarning" class="warn small" hidden></p>
+          <label>¿Cómo la conseguiste?<select id="qSource"></select></label>
+        </section>
+
+        <section class="group">
+          <h3>Inmueble</h3>
+          <div class="grid2">
+            <label>Operación<select id="qOperation"><option value="venta">Venta</option><option value="alquiler">Alquiler</option><option value="anticretico">Anticrético</option></select></label>
+            <label>Tipo<select id="qType"><option value="casa">Casa</option><option value="departamento">Departamento</option><option value="terreno">Terreno</option><option value="local">Local comercial</option><option value="oficina">Oficina</option><option value="cuarto">Cuarto</option></select></label>
+          </div>
+          <label>Zona<input id="qZone" maxlength="100" autocomplete="off" /></label>
+          <label>Dirección o referencia<input id="qAddress" maxlength="200" autocomplete="off" /></label>
+          <div class="grid2 budget">
+            <label>Precio<input id="qPrice" type="number" inputmode="numeric" min="0" step="1" /></label>
+            <label>Moneda<select id="qCurrency"><option>USD</option><option>Bs</option></select></label>
+          </div>
+          <label>Código DOM <span class="hint">cuando ya esté publicada</span><input id="qCode" placeholder="123 o DOM-000123" maxlength="12" inputmode="numeric" /></label>
+          <label class="check"><input type="checkbox" id="qExclusive" /> Captación en exclusiva</label>
+        </section>
+
+        <section class="group">
+          <h3>¿Cómo va?</h3>
+          <input type="hidden" id="qStage" />
+          <div class="stage-chips" id="qStageChips"></div>
+          <div id="qCapturedBox" hidden><label>Fecha de captación <span class="hint">cuenta para tu KPI de esa semana</span><input id="qCapturedAt" type="date" /></label></div>
+          <div id="qLostBox" hidden><label>Motivo<select id="qLostReason"><option value="">—</option><option>Precio muy alto</option><option>Eligió otra inmobiliaria</option><option>Ya no vende / no alquila</option><option>No responde</option><option>Documentos incompletos</option><option>Otro</option></select></label></div>
+          <div class="field" id="qFollowField"><span class="field-label">Próximo seguimiento</span>
+            <input id="qFollowUp" type="datetime-local" />
+            <div class="quick" id="qFollowQuick">
+              <button type="button" data-d="0">Hoy</button><button type="button" data-d="1">Mañana</button><button type="button" data-d="3">3 días</button><button type="button" data-d="7">1 semana</button><button type="button" data-d="15">15 días</button><button type="button" data-d="">Sin fecha</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="group">
+          <h3>Documentos recibidos <span class="n" id="qDocsCount"></span></h3>
+          <div class="docs" id="qDocs"></div>
+        </section>
+
+        <section class="group">
+          <label>Notas<textarea id="qNotes" rows="3" maxlength="2000" placeholder="Condiciones, horarios, lo que te dijo el propietario…"></textarea></label>
+          <details class="more">
+            <summary>Más datos (opcional)</summary>
+            <div class="stack">
+              <label>Celular alternativo<input id="qPhone2" type="tel" inputmode="tel" maxlength="20" /></label>
+              <label>Comisión acordada (%)<input id="qPct" type="number" inputmode="decimal" min="0" max="100" step="0.1" /></label>
+            </div>
+          </details>
+        </section>
+
+        <section class="group">
+          <h3>Historial</h3>
+          <div class="log-types" id="qLogTypes">
+            <button type="button" data-t="llamada" class="on">📞 Llamada</button><button type="button" data-t="whatsapp">💬 WhatsApp</button><button type="button" data-t="visita">🏠 Visita</button><button type="button" data-t="reunion">🤝 Reunión</button><button type="button" data-t="nota">📝 Nota</button>
+          </div>
+          <input type="hidden" id="qLogType" value="llamada" />
+          <div class="code-add"><input id="qLogNote" placeholder="¿Qué pasó?" maxlength="1000" enterkeyhint="done" /><button type="button" class="secondary" id="qAddLog" aria-label="Añadir al historial"><svg><use href="#i-plus"/></svg></button></div>
+          <div id="qLogList" class="timeline"></div>
+        </section>
+
+        <button type="button" class="danger full" id="qDelete" hidden>Eliminar captación</button>
       </div>
       <footer class="sheet-foot"><button type="submit" class="primary full big">Guardar</button></footer>
     </form>
