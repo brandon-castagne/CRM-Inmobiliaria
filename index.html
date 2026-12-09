@@ -12,183 +12,243 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="CRM Clientes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Mi CRM" />
 </head>
 <body>
+  <!-- Iconos (se reutilizan con <use href="#i-…">) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-today" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.9.6 2.8.7a2 2 0 0 1 1.7 2z"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v12h14V9"/></symbol>
+    </defs>
+  </svg>
+
   <header class="topbar">
-    <div class="brand"><img src="icon.svg" alt="" width="34" height="34" /><div><strong>Mi CRM</strong><span id="lastSavedLabel" class="muted small">Listo</span></div></div>
+    <button class="brand" id="brandBtn" type="button" aria-label="Ir a Hoy">
+      <img src="icon.svg" alt="" width="34" height="34" />
+      <span class="brand-text"><strong id="viewTitle">Hoy</strong><span id="lastSavedLabel" class="muted small">Listo</span></span>
+    </button>
+    <button class="icon-btn" id="settingsBtn" type="button" aria-label="Ajustes"><svg><use href="#i-gear"/></svg></button>
   </header>
 
   <main class="app">
     <!-- HOY -->
     <section id="todayView" class="view active">
+      <p id="hello" class="hello"></p>
       <div class="kpis" id="todayKpis"></div>
-      <div class="block"><h2>Seguimientos atrasados</h2><div id="overdueList" class="list"></div></div>
-      <div class="block"><h2>Para hoy</h2><div id="todayList" class="list"></div></div>
-      <div class="block"><h2>Visitas próximas</h2><div id="upcomingVisits" class="list"></div></div>
-      <div class="block"><h2>Nuevos sin contactar</h2><div id="newList" class="list"></div></div>
+      <div id="todayBlocks"></div>
     </section>
 
     <!-- CLIENTES -->
     <section id="clientsView" class="view">
-      <div class="search"><input id="clientSearch" type="search" placeholder="Buscar nombre, celular, DOM, zona, etiqueta…" autocomplete="off" /></div>
-      <div class="filters">
-        <select id="filterStage" aria-label="Etapa"><option value="">Todas las etapas</option></select>
-        <select id="filterPriority" aria-label="Prioridad"><option value="">Toda prioridad</option><option value="caliente">🔥 Caliente</option><option value="tibia">🌤 Tibia</option><option value="fria">❄ Fría</option></select>
-        <select id="filterSource" aria-label="Origen"><option value="">Todo origen</option></select>
-        <select id="sortClients" aria-label="Orden"><option value="follow">Próximo seguimiento</option><option value="recent">Últimos modificados</option><option value="name">Nombre A-Z</option></select>
-      </div>
-      <p id="clientCount" class="muted small"></p>
+      <div class="search"><svg><use href="#i-search"/></svg><input id="clientSearch" type="search" placeholder="Buscar nombre, celular, DOM, zona…" autocomplete="off" enterkeyhint="search" /></div>
+      <div class="chips" id="quickFilters" role="tablist" aria-label="Filtro rápido"></div>
+      <details class="more-filters">
+        <summary>Más filtros y orden</summary>
+        <div class="filters">
+          <select id="filterSource" aria-label="Origen"><option value="">Todo origen</option></select>
+          <select id="sortClients" aria-label="Orden"><option value="follow">Por seguimiento</option><option value="recent">Últimos modificados</option><option value="name">Nombre A-Z</option></select>
+        </div>
+      </details>
+      <p id="clientCount" class="muted small count"></p>
       <div id="clientList" class="list"></div>
     </section>
 
     <!-- VISITAS -->
     <section id="visitsView" class="view">
-      <div class="row-between"><h2>Visitas</h2><button class="primary" id="newVisitBtn">+ Visita</button></div>
       <div class="segmented" id="visitTabs"><button data-v="next" class="on">Próximas</button><button data-v="past">Anteriores</button></div>
       <div id="visitList" class="list"></div>
     </section>
 
-    <!-- ESTADÍSTICAS -->
+    <!-- REPORTES -->
     <section id="statsView" class="view">
-      <div class="row-between"><h2>Estadísticas</h2>
-        <select id="statsPeriod" class="auto"><option value="month">Este mes</option><option value="prev">Mes pasado</option><option value="year">Este año</option><option value="all">Todo</option></select></div>
+      <div class="segmented" id="statsPeriod">
+        <button data-p="month" class="on">Este mes</button><button data-p="prev">Mes pasado</button><button data-p="year">Año</button><button data-p="all">Todo</button>
+      </div>
       <div class="kpis" id="statsKpis"></div>
-      <div class="block"><h3>Embudo actual</h3><div id="funnel" class="bars"></div></div>
-      <div class="block"><h3>Origen de clientes nuevos</h3><div id="bySource" class="bars"></div></div>
+      <div class="card"><h3>Embudo actual</h3><div id="funnel" class="bars"></div></div>
+      <div class="card"><h3>De dónde llegan los clientes nuevos</h3><div id="bySource" class="bars"></div></div>
       <div class="block"><h3>Cierres del periodo</h3><div id="closingsList" class="list"></div></div>
-      <div class="block"><h3>Motivos de pérdida</h3><div id="lostReasons" class="bars"></div></div>
+      <div class="card"><h3>Motivos de pérdida</h3><div id="lostReasons" class="bars"></div></div>
     </section>
 
     <!-- AJUSTES -->
     <section id="settingsView" class="view">
-      <h2>Ajustes</h2>
       <form id="settingsForm" class="card form">
-        <label>Tu nombre<input id="setName" maxlength="80" /></label>
-        <label>Tipo de cambio Bs por USD<input id="setRate" type="number" min="0.01" step="0.01" /></label>
-        <label>Comisión habitual (%)<input id="setCommission" type="number" min="0" max="100" step="0.1" /></label>
-        <label>Días hasta el siguiente seguimiento<input id="setFollowDays" type="number" min="1" max="60" /></label>
-        <label>Saludo de WhatsApp<input id="setGreeting" maxlength="200" placeholder="Hola {nombre}, " /></label>
-        <label class="check"><input type="checkbox" id="setAutoLog" /> Registrar en el historial cada vez que toco WhatsApp o Llamar</label>
+        <h3>Mis datos</h3>
+        <label>Tu nombre<input id="setName" maxlength="80" autocapitalize="words" /></label>
+        <label>Saludo de WhatsApp <span class="hint">{nombre} = nombre del cliente</span><input id="setGreeting" maxlength="200" placeholder="Hola {nombre}, " /></label>
+        <div class="grid2">
+          <label>Bs por 1 USD<input id="setRate" type="number" inputmode="decimal" min="0.01" step="0.01" /></label>
+          <label>Comisión (%)<input id="setCommission" type="number" inputmode="decimal" min="0" max="100" step="0.1" /></label>
+        </div>
+        <label>Días hasta el siguiente seguimiento<input id="setFollowDays" type="number" inputmode="numeric" min="1" max="60" /></label>
+        <label class="check"><input type="checkbox" id="setAutoLog" /> Anotar en el historial cada vez que toco WhatsApp o Llamar</label>
         <button class="primary" type="submit">Guardar ajustes</button>
       </form>
       <div class="card">
         <h3>Tema</h3>
         <div class="segmented" id="themeTabs"><button data-t="auto">Automático</button><button data-t="light">Claro</button><button data-t="dark">Oscuro</button></div>
       </div>
-      <div class="card">
+      <div class="card" id="syncBox">
         <h3>Sincronización</h3>
-        <p class="muted small" id="syncHelp">Inicia sesión con Google (botón arriba) para tener tus clientes en tus dos celulares y respaldados en la nube. Sin sesión, los datos quedan solo en este dispositivo.</p>
+        <p class="muted small" id="syncHelp">Sin sesión, los datos quedan solo en este celular. Descarga un respaldo de vez en cuando.</p>
+        <div id="syncActions" class="stack"></div>
       </div>
       <div class="card">
-        <h3>Respaldos y exportación</h3>
+        <h3>Respaldos</h3>
         <div class="stack">
-          <button class="secondary" id="exportJson">Descargar respaldo (JSON)</button>
+          <button class="secondary" id="exportJson">Descargar respaldo</button>
           <button class="secondary" id="importJsonBtn">Restaurar respaldo</button><input type="file" id="importJson" accept=".json,application/json" hidden />
-          <button class="secondary" id="exportCsv">Exportar clientes a Excel (CSV)</button>
-          <button class="danger" id="wipeAll">Borrar todos los datos de este dispositivo</button>
+          <button class="secondary" id="exportCsv">Exportar a Excel (CSV)</button>
+          <button class="danger" id="wipeAll">Borrar todos los datos de este celular</button>
         </div>
       </div>
       <p class="muted small center">Mi CRM de Clientes · <span id="appVersion"></span></p>
     </section>
   </main>
 
-  <button class="fab" id="fab" aria-label="Nuevo cliente">+</button>
+  <button class="fab" id="fab" aria-label="Nuevo cliente"><svg><use href="#i-plus"/></svg></button>
 
   <nav class="tabbar" aria-label="Navegación">
-    <button data-view="todayView" class="on"><span>☀</span>Hoy</button>
-    <button data-view="clientsView"><span>👥</span>Clientes</button>
-    <button data-view="visitsView"><span>📅</span>Visitas</button>
-    <button data-view="statsView"><span>📊</span>Estadísticas</button>
-    <button data-view="settingsView"><span>⚙</span>Ajustes</button>
+    <button data-view="todayView" class="on"><svg><use href="#i-today"/></svg>Hoy<b class="dot-count" id="todayCount" hidden></b></button>
+    <button data-view="clientsView"><svg><use href="#i-users"/></svg>Clientes</button>
+    <button data-view="visitsView"><svg><use href="#i-cal"/></svg>Visitas</button>
+    <button data-view="statsView"><svg><use href="#i-chart"/></svg>Reportes</button>
   </nav>
 
   <!-- FICHA DE CLIENTE -->
   <dialog id="clientDialog" class="sheet">
-    <form id="clientForm" method="dialog">
-      <header class="sheet-head"><button type="button" class="ghost" data-close>✕</button><h2 id="clientTitle">Nuevo cliente</h2><button type="submit" class="primary small">Guardar</button></header>
+    <form id="clientForm" method="dialog" novalidate>
+      <header class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg><use href="#i-x"/></svg></button>
+        <h2 id="clientTitle">Nuevo cliente</h2>
+      </header>
       <div class="sheet-body">
         <input type="hidden" id="cId" />
         <div id="contactBar" class="contact-bar"></div>
-        <fieldset><legend>Contacto</legend>
-          <label>Nombre completo*<input id="cName" required maxlength="100" autocomplete="off" /></label>
-          <div class="grid2">
-            <label>Celular*<input id="cPhone" required inputmode="tel" maxlength="20" placeholder="7XXXXXXX" /></label>
-            <label>Celular alternativo<input id="cPhone2" inputmode="tel" maxlength="20" /></label>
-          </div>
-          <p id="dupWarning" class="warn small" hidden></p>
-          <div class="grid2">
-            <label>Origen<select id="cSource"></select></label>
-            <label>Prioridad<select id="cPriority"><option value="caliente">🔥 Caliente</option><option value="tibia" selected>🌤 Tibia</option><option value="fria">❄ Fría</option></select></label>
-          </div>
-          <label>Etiquetas <span class="muted small">(separadas por coma)</span><input id="cTags" maxlength="200" placeholder="crédito bancario, urgente" /></label>
-        </fieldset>
 
-        <fieldset><legend>Etapa y seguimiento</legend>
-          <div class="grid2">
-            <label>Etapa<select id="cStage"></select></label>
-            <label>Próximo seguimiento<input id="cFollowUp" type="datetime-local" /></label>
+        <section class="group">
+          <label>Nombre*<input id="cName" maxlength="100" autocomplete="off" autocapitalize="words" enterkeyhint="next" /></label>
+          <label>Celular*<input id="cPhone" type="tel" inputmode="tel" maxlength="20" placeholder="7XXXXXXX" autocomplete="off" enterkeyhint="next" /></label>
+          <p id="dupWarning" class="warn small" hidden></p>
+          <label>¿De dónde llegó?<select id="cSource"></select></label>
+          <div class="field"><span class="field-label">Interés</span>
+            <input type="hidden" id="cPriority" />
+            <div class="seg3" id="priorityChips">
+              <button type="button" data-p="caliente">🔥 Caliente</button><button type="button" data-p="tibia">🌤 Tibia</button><button type="button" data-p="fria">❄ Fría</button>
+            </div>
           </div>
+        </section>
+
+        <section class="group">
+          <h3>¿En qué etapa está?</h3>
+          <input type="hidden" id="cStage" />
+          <div class="stage-chips" id="stageChips"></div>
           <div id="lostBox" hidden><label>Motivo de pérdida<select id="cLostReason"><option value="">—</option><option>Precio / presupuesto</option><option>Compró con otro</option><option>Ya no busca</option><option>No responde</option><option>No califica (crédito)</option><option>Otro</option></select></label></div>
           <div id="closeBox" class="close-box" hidden>
-            <p class="muted small">Datos del cierre (opcionales, solo para tus estadísticas)</p>
+            <p class="muted small">Datos del cierre (opcionales, para tus reportes)</p>
             <div class="grid2">
               <label>Fecha<input id="kDate" type="date" /></label>
-              <label>Código<input id="kCode" placeholder="DOM-000000" maxlength="12" /></label>
-              <label>Monto de la operación<input id="kAmount" type="number" min="0" step="0.01" /></label>
+              <label>Código<input id="kCode" placeholder="DOM-000000" maxlength="12" inputmode="numeric" /></label>
+              <label>Monto<input id="kAmount" type="number" inputmode="decimal" min="0" step="0.01" /></label>
               <label>Moneda<select id="kCurrency"><option>USD</option><option>Bs</option></select></label>
-              <label>Comisión (%)<input id="kPct" type="number" min="0" max="100" step="0.1" /></label>
+              <label>Comisión (%)<input id="kPct" type="number" inputmode="decimal" min="0" max="100" step="0.1" /></label>
               <label>Tu comisión<output id="kResult" class="output">—</output></label>
             </div>
           </div>
-        </fieldset>
+          <div class="field" id="followField"><span class="field-label">Próximo seguimiento</span>
+            <input id="cFollowUp" type="datetime-local" />
+            <div class="quick" id="followQuick">
+              <button type="button" data-d="0">Hoy</button><button type="button" data-d="1">Mañana</button><button type="button" data-d="3">3 días</button><button type="button" data-d="7">1 semana</button><button type="button" data-d="">Sin fecha</button>
+            </div>
+          </div>
+        </section>
 
-        <fieldset><legend>Qué busca</legend>
+        <section class="group">
+          <h3>Qué busca</h3>
           <div class="grid2">
             <label>Operación<select id="cOperation"><option value="">Cualquiera</option><option value="venta">Compra</option><option value="alquiler">Alquiler</option><option value="anticretico">Anticrético</option></select></label>
             <label>Tipo<select id="cType"><option value="">Cualquiera</option><option value="casa">Casa</option><option value="departamento">Departamento</option><option value="terreno">Terreno</option><option value="local">Local comercial</option><option value="oficina">Oficina</option><option value="cuarto">Cuarto</option></select></label>
-            <label>Presupuesto máx.<input id="cBudget" type="number" min="0" step="1" /></label>
-            <label>Moneda<select id="cCurrency"><option>USD</option><option>Bs</option></select></label>
-            <label>Zona(s)<input id="cZone" maxlength="100" /></label>
-            <label>Dormitorios mín.<input id="cBedrooms" type="number" min="0" max="20" /></label>
           </div>
-          <label>Forma de pago<select id="cPayment"><option value="">—</option><option>Contado</option><option>Crédito bancario</option><option>Mixto</option></select></label>
-          <label>Notas<textarea id="cNotes" rows="3" maxlength="2000"></textarea></label>
-        </fieldset>
+          <label>Zona(s)<input id="cZone" maxlength="100" autocomplete="off" /></label>
+          <div class="grid2 budget">
+            <label>Presupuesto máx.<input id="cBudget" type="number" inputmode="numeric" min="0" step="1" /></label>
+            <label>Moneda<select id="cCurrency"><option>USD</option><option>Bs</option></select></label>
+          </div>
+          <label>Notas<textarea id="cNotes" rows="3" maxlength="2000" placeholder="Lo que te dijo, horarios, familia…"></textarea></label>
+          <details class="more">
+            <summary>Más datos (opcional)</summary>
+            <div class="stack">
+              <label>Celular alternativo<input id="cPhone2" type="tel" inputmode="tel" maxlength="20" /></label>
+              <div class="grid2">
+                <label>Dormitorios mín.<input id="cBedrooms" type="number" inputmode="numeric" min="0" max="20" /></label>
+                <label>Forma de pago<select id="cPayment"><option value="">—</option><option>Contado</option><option>Crédito bancario</option><option>Mixto</option></select></label>
+              </div>
+              <label>Etiquetas <span class="hint">separadas por coma</span><input id="cTags" maxlength="200" placeholder="crédito bancario, urgente" /></label>
+            </div>
+          </details>
+        </section>
 
-        <fieldset><legend>Propiedades enviadas / de interés</legend>
-          <div class="code-add"><input id="codeInput" placeholder="DOM-000001 o solo 1" maxlength="12" /><input id="codeNote" placeholder="Nota (opcional)" maxlength="120" /><button type="button" class="secondary" id="addCode">Añadir</button></div>
+        <section class="group">
+          <h3>Propiedades enviadas / de interés</h3>
+          <div class="code-add"><input id="codeInput" placeholder="Código: 123 o DOM-000123" maxlength="12" inputmode="numeric" enterkeyhint="done" /><button type="button" class="secondary" id="addCode" aria-label="Añadir código"><svg><use href="#i-plus"/></svg></button></div>
+          <input id="codeNote" placeholder="Nota del código (opcional)" maxlength="120" />
           <p id="codeError" class="warn small" hidden></p>
           <div id="codeList" class="codes"></div>
-        </fieldset>
+          <button type="button" class="secondary full" id="visitFromClient" hidden>📅 Agendar visita</button>
+        </section>
 
-        <fieldset id="historyBox"><legend>Historial</legend>
-          <div class="log-add">
-            <select id="logType"><option value="whatsapp">💬 WhatsApp</option><option value="llamada">📞 Llamada</option><option value="visita">🏠 Visita</option><option value="reunion">🤝 Reunión</option><option value="nota">📝 Nota</option></select>
-            <input id="logNote" placeholder="¿Qué pasó?" maxlength="1000" />
-            <button type="button" class="secondary" id="addLog">Añadir</button>
+        <section class="group" id="historyBox">
+          <h3>Historial</h3>
+          <div class="log-types" id="logTypes">
+            <button type="button" data-t="llamada" class="on">📞 Llamada</button><button type="button" data-t="whatsapp">💬 WhatsApp</button><button type="button" data-t="visita">🏠 Visita</button><button type="button" data-t="reunion">🤝 Reunión</button><button type="button" data-t="nota">📝 Nota</button>
           </div>
+          <input type="hidden" id="logType" value="llamada" />
+          <div class="code-add"><input id="logNote" placeholder="¿Qué pasó?" maxlength="1000" enterkeyhint="done" /><button type="button" class="secondary" id="addLog" aria-label="Añadir al historial"><svg><use href="#i-plus"/></svg></button></div>
           <div id="logList" class="timeline"></div>
-        </fieldset>
+        </section>
 
         <button type="button" class="danger full" id="deleteClient" hidden>Eliminar cliente</button>
       </div>
+      <footer class="sheet-foot"><button type="submit" class="primary full big">Guardar</button></footer>
     </form>
   </dialog>
 
   <!-- VISITA -->
   <dialog id="visitDialog" class="sheet">
-    <form id="visitForm" method="dialog">
-      <header class="sheet-head"><button type="button" class="ghost" data-close>✕</button><h2 id="visitTitle">Nueva visita</h2><button type="submit" class="primary small">Guardar</button></header>
+    <form id="visitForm" method="dialog" novalidate>
+      <header class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg><use href="#i-x"/></svg></button>
+        <h2 id="visitTitle">Nueva visita</h2>
+      </header>
       <div class="sheet-body">
         <input type="hidden" id="vId" />
-        <label>Cliente*<select id="vClient" required></select></label>
-        <label>Código de propiedad*<input id="vCode" required placeholder="DOM-000001 o solo 1" maxlength="12" /></label>
-        <label>Fecha y hora*<input id="vDate" type="datetime-local" required /></label>
-        <label>Estado<select id="vStatus"><option value="programada">Programada</option><option value="realizada">Realizada</option><option value="no_asistio">No asistió</option><option value="cancelada">Cancelada</option></select></label>
-        <label>Notas / resultado<textarea id="vNote" rows="3" maxlength="1000"></textarea></label>
+        <section class="group">
+          <label>Cliente*<select id="vClient"></select></label>
+          <label>Código de propiedad*<input id="vCode" placeholder="123 o DOM-000123" maxlength="12" inputmode="numeric" /></label>
+          <label>Fecha y hora*<input id="vDate" type="datetime-local" /></label>
+          <div class="field"><span class="field-label">Estado</span>
+            <input type="hidden" id="vStatus" />
+            <div class="seg-wrap" id="vStatusChips">
+              <button type="button" data-s="programada">Programada</button><button type="button" data-s="realizada">✓ Realizada</button><button type="button" data-s="no_asistio">No asistió</button><button type="button" data-s="cancelada">Cancelada</button>
+            </div>
+          </div>
+          <label>Notas / resultado<textarea id="vNote" rows="3" maxlength="1000"></textarea></label>
+        </section>
         <button type="button" class="danger full" id="deleteVisit" hidden>Eliminar visita</button>
       </div>
+      <footer class="sheet-foot"><button type="submit" class="primary full big">Guardar visita</button></footer>
     </form>
   </dialog>
 

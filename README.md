@@ -5,12 +5,15 @@ Las propiedades se registran solo por su código de la inmobiliaria (`DOM-000001
 
 ## Qué incluye
 
-- **Hoy:** seguimientos atrasados, los del día, visitas de la semana y clientes nuevos sin contactar.
-- **Clientes:** buscador (nombre, celular, código DOM, zona, etiqueta) y filtros por etapa, prioridad y origen.
-- **Ficha del cliente:** celulares con botones de WhatsApp y Llamar, origen, prioridad (caliente/tibia/fría), etiquetas, etapa del embudo, próximo seguimiento, qué busca (operación, tipo, zona, presupuesto en Bs o USD, dormitorios, forma de pago), notas, propiedades enviadas o de interés (por código) e historial de interacciones.
-- **Visitas:** agenda por cliente y código; al marcarlas como realizadas quedan en el historial del cliente.
-- **Estadísticas:** clientes nuevos, cierres, comisión, tasa de cierre, embudo, origen de los clientes y motivos de pérdida.
-- **Ajustes:** tipo de cambio, comisión habitual, días entre seguimientos, saludo de WhatsApp, tema claro u oscuro, respaldo JSON y exportación a Excel (CSV).
+Pensado primero para el celular: botones grandes, navegación abajo con 4 pestañas y un botón **+** siempre a mano.
+
+- **Hoy:** saludo, contadores (atrasados, para hoy, visitas de la semana) y solo las listas que tienen algo. Si está todo al día, lo dice. El número rojo en la pestaña "Hoy" son los pendientes.
+- **Clientes:** buscador (nombre, celular, código DOM, zona, etiqueta) y filtros rápidos en chips: Activos, Pendientes, Calientes, cada etapa y Todos. Origen y orden en "Más filtros".
+- **Ficha del cliente:** WhatsApp y Llamar arriba; nombre, celular, origen e interés (🔥/🌤/❄) con un toque; etapa en botones; próximo seguimiento con atajos (Hoy, Mañana, 3 días, 1 semana); qué busca y notas. Los datos secundarios (celular 2, dormitorios, forma de pago, etiquetas) quedan en "Más datos". Propiedades por código, botón **Agendar visita** e historial. El botón **Guardar** está abajo, al alcance del pulgar.
+- **Visitas:** agenda por cliente y código; el botón + crea una visita. Las que quedaron sin marcar muestran "¿Se realizó?".
+- **Reportes:** clientes nuevos, cierres, comisión, tasa de cierre, embudo, origen y motivos de pérdida.
+- **Ajustes** (icono arriba a la derecha): tu nombre, saludo de WhatsApp, tipo de cambio, comisión, tema, inicio de sesión para sincronizar, respaldos y exportación a Excel (CSV).
+- El botón **atrás** del celular cierra la ficha abierta y avisa si hay cambios sin guardar.
 
 ### Códigos de propiedad
 
@@ -39,10 +42,10 @@ Queda con su icono, se abre a pantalla completa y funciona sin internet. Las act
 2. Activa **Firestore Database**. En la pestaña Reglas, pega el contenido de `firestore.rules` y publica.
 3. En **Authentication → Sign-in method**, activa **Google**. En Configuración → Dominios autorizados, agrega `tu-usuario.github.io`.
 4. Copia los valores de `firebaseConfig` al inicio de `firebase.js` (reemplaza los `PEGAR`) y vuelve a publicar.
-5. En la app, toca **Iniciar sesión** con la misma cuenta de Google en los dos celulares. El punto verde indica que está sincronizado.
+5. En la app, entra a **Ajustes** y toca **Iniciar sesión con Google** con la misma cuenta en los dos celulares. El punto verde junto al título indica que está sincronizado.
 
 Ahorro de datos: al abrir la app se consulta un solo documento pequeño y se bajan solo los clientes que cambiaron. Al guardar se sube solo el cliente modificado. El SDK de Firebase se descarga una vez y solo si está configurado. Sin configurar Firebase, la app funciona igual, pero los datos quedan solo en ese dispositivo: descarga respaldos JSON de vez en cuando desde Ajustes.
 
 ## Al publicar cambios
 
-Cambia el número de `CACHE` en `service-worker.js` (por ejemplo `crm-clientes-v10`) para que los celulares reciban el aviso de versión nueva.
+Cambia el número de `CACHE` en `service-worker.js` (por ejemplo `crm-clientes-v11`) para que los celulares reciban el aviso de versión nueva.
