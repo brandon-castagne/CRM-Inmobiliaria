@@ -13,15 +13,18 @@ const load=src=>new Promise((res,rej)=>{const s=document.createElement('script')
 
 // --- Interfaz: punto de estado + botón de sesión (se muestran de inmediato) ---
 const label=t=>{const n=document.getElementById('lastSavedLabel');if(n)n.textContent=t;};
-const dot=document.createElement('span');dot.style.cssText='display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 6px;flex:none;align-self:center';
-const setS=(c,t)=>{dot.style.background=c;dot.title=t;dot.setAttribute('aria-label',t);label(t);};
-const bar=document.querySelector('.topbar'),btn=document.createElement('button');
-btn.className='secondary-button';btn.textContent='Iniciar sesión';btn.disabled=true;
-if(bar){bar.appendChild(dot);bar.appendChild(btn);}
+const dot=document.createElement('span');dot.style.cssText='display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;flex:none';
+const setS=(c,t)=>{dot.style.background=c;dot.title=t;label(t);};
+const lbl=document.getElementById('lastSavedLabel'),help=document.getElementById('syncHelp');
+const btn=document.createElement('button');btn.type='button';btn.className='primary';btn.textContent='Iniciar sesión con Google';btn.disabled=true;
+if(lbl)lbl.before(dot);
+const box=document.getElementById('syncActions');if(box)box.appendChild(btn);
+const setHelp=t=>{if(help)help.textContent=t;};
+setHelp('Inicia sesión con la misma cuenta de Google en tus dos celulares para tener tus clientes en ambos y respaldados en la nube.');
 setS('#9aa0a6','Sin sesión: solo local');
 
 // --- Utilidades ---
-const COLS=['clients','visits'];
+const COLS=['clients','visits','captations'];
 const LS={uid:'crm_fb_uid',snap:'crm_fb_snap',since:'crm_fb_since'};
 const lsGet=(k,f)=>{try{const v=localStorage.getItem(k);return v==null?f:JSON.parse(v);}catch(e){return f;}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){console.warn('No se pudo guardar el estado de sincronización',e);}};
@@ -122,7 +125,7 @@ const empty=()=>{const e={...data};COLS.forEach(c=>e[c]=[]);return e;};
 
 async function onLogin(u){
   uid=u.uid;ready=false;
-  btn.textContent='Cerrar sesión ('+(u.displayName||u.email)+')';
+  btn.textContent='Cerrar sesión';btn.className='secondary';setHelp('Sesión iniciada como '+(u.displayName||u.email)+'. Tus clientes se guardan en la nube.');
   setS('#f9ab00','Sincronizando…');
   await window.mediaPromise;
   const known=lsGet(LS.uid,null)===uid;
@@ -156,7 +159,7 @@ async function onLogin(u){
   btn.disabled=false;
   btn.onclick=()=>uid?auth.signOut():auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>alert('No se pudo iniciar sesión: '+e.message));
   auth.onAuthStateChanged(async u=>{
-    if(!u){uid=null;ready=false;snap={};btn.textContent='Iniciar sesión';setS('#9aa0a6','Sin sesión: solo local');return;}
+    if(!u){uid=null;ready=false;snap={};btn.textContent='Iniciar sesión con Google';btn.className='primary';setHelp('Inicia sesión con la misma cuenta de Google en tus dos celulares para tener tus clientes en ambos y respaldados en la nube.');setS('#9aa0a6','Sin sesión: solo local');return;}
     try{await onLogin(u);}catch(e){console.error(e);setS('#d93025','Error al leer Firebase (se reintenta al guardar)');ready=lsGet(LS.uid,null)===u.uid;}
   });
   addEventListener('offline',()=>{if(uid)setS('#f9ab00','Sin conexión: se sincronizará al volver');});

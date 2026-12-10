@@ -1,11 +1,19 @@
 'use strict';
 /* Mi CRM de Clientes — datos en localStorage; sincronización opcional en firebase.js */
-const APP_VERSION='2.0';
+const APP_VERSION='2.2';
 const STORAGE_KEY='crm_clientes_v2';
 const STAGES=[['nuevo','Nuevo'],['contactado','Contactado'],['visita','Visita'],['negociando','Negociando'],['cerrado','Cerrado'],['perdido','Perdido']];
 const STAGE_LABEL=Object.fromEntries(STAGES);
 const ACTIVE_STAGES=['nuevo','contactado','visita','negociando'];
 const SOURCES=['Marketplace','Facebook','Instagram','TikTok','WhatsApp','Página de la empresa','Letrero','Referido','Cliente anterior','Otro'];
+/* Captaciones (inmuebles de propietarios) */
+const CAPT_STAGES=[['prospecto','Prospecto'],['contactado','Contactado'],['visita','Visita'],['documentos','Documentos'],['captada','Captada'],['cerrada','Cerrada'],['perdida','Perdida']];
+const CAPT_LABEL=Object.fromEntries(CAPT_STAGES);
+const CAPT_ACTIVE=['prospecto','contactado','visita','documentos','captada'];
+const CAPT_SOURCES=['Letrero','Referido','Puerta a puerta','Marketplace','Facebook','Llamada en frío','Cliente anterior','Otro'];
+const CAPT_DOCS=[['folio','Folio real'],['testimonio','Testimonio'],['plano','Plano aprobado'],['impuestos','Impuestos al día'],['ci','CI del propietario'],['catastro','Catastro']];
+const TYPES=[['casa','Casa'],['departamento','Departamento'],['terreno','Terreno'],['local','Local comercial'],['oficina','Oficina'],['cuarto','Cuarto']];
+const TYPE_FULL=Object.fromEntries(TYPES);
 const LOG_ICON={whatsapp:'💬',llamada:'📞',visita:'🏠',reunion:'🤝',nota:'📝',etapa:'➡️'};
 const PRIORITY_ORDER={caliente:0,tibia:1,fria:2};
 const DEFAULT_SETTINGS={name:'',rate:6.96,commission:3,followDays:3,greeting:'Hola {nombre}, ',autoLog:true};
@@ -15,6 +23,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const pad=n=>String(n).padStart(2,'0');
 const localISO=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const dateStr=d=>localISO(d).slice(0,10);
 const nowISO=()=>localISO(new Date());
 const todayStr=()=>nowISO().slice(0,10);
 const addDays=(n,hour=10)=>{const d=new Date();d.setDate(d.getDate()+n);d.setHours(hour,0,0,0);return localISO(d);};
@@ -27,7 +36,7 @@ function normalizeCode(raw){
 }
 
 /* ---------- Datos ---------- */
-function emptyData(){return {settings:{...DEFAULT_SETTINGS},clients:[],visits:[]};}
+function emptyData(){return {settings:{...DEFAULT_SETTINGS},clients:[],visits:[],captations:[]};}
 function sanitize(d){
   const out=emptyData();
   if(!d||typeof d!=='object')return out;
@@ -35,6 +44,8 @@ function sanitize(d){
   out.clients=Array.isArray(d.clients)?d.clients.filter(c=>c&&c.id&&c.name):[];
   out.clients.forEach(c=>{c.properties=Array.isArray(c.properties)?c.properties:[];c.log=Array.isArray(c.log)?c.log:[];c.tags=Array.isArray(c.tags)?c.tags:[];});
   out.visits=Array.isArray(d.visits)?d.visits.filter(v=>v&&v.id):[];
+  out.captations=Array.isArray(d.captations)?d.captations.filter(k=>k&&k.id&&k.name):[];
+  out.captations.forEach(k=>{k.log=Array.isArray(k.log)?k.log:[];k.docs=k.docs&&typeof k.docs==='object'?k.docs:{};});
   return out;
 }
 function loadData(){try{return sanitize(JSON.parse(localStorage.getItem(STORAGE_KEY)));}catch(e){return emptyData();}}
@@ -47,11 +58,14 @@ function saveData(){
 async function replaceAllData(next){localStorage.setItem(STORAGE_KEY,JSON.stringify(sanitize(next)));}
 const S=()=>data.settings;
 const clientById=id=>data.clients.find(c=>c.id===id);
+const captById=id=>data.captations.find(k=>k.id===id);
 
 /* ---------- Formatos ---------- */
 const dtf=new Intl.DateTimeFormat('es-BO',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const df=new Intl.DateTimeFormat('es-BO',{day:'numeric',month:'short',year:'numeric'});
 const tf=new Intl.DateTimeFormat('es-BO',{hour:'2-digit',minute:'2-digit'});
+const dayMonth=new Intl.DateTimeFormat('es-BO',{day:'numeric',month:'short'});
+const fmtDay=s=>s?df.format(new Date(s.slice(0,10)+'T12:00')):'';
 function dayDiff(iso){const a=new Date(iso);a.setHours(0,0,0,0);const b=new Date();b.setHours(0,0,0,0);return Math.round((a-b)/864e5);}
 function whenLabel(iso){
   if(!iso)return '';
@@ -62,13 +76,15 @@ function whenLabel(iso){
 }
 const money=(n,cur)=>(cur==='Bs'?'Bs ':'$us ')+Number(n||0).toLocaleString('es-BO',{maximumFractionDigits:0});
 const initials=n=>n.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
-function followState(c){
-  if(!c.followUp||!ACTIVE_STAGES.includes(c.stage))return null;
-  const due=new Date(c.followUp);
-  if(due<new Date()&&dayDiff(c.followUp)<0)return 'late';
-  if(dayDiff(c.followUp)===0)return due<new Date()?'late':'today';
+function dueState(followUp,active){
+  if(!followUp||!active)return null;
+  const due=new Date(followUp);
+  if(due<new Date()&&dayDiff(followUp)<0)return 'late';
+  if(dayDiff(followUp)===0)return due<new Date()?'late':'today';
   return 'future';
 }
+const followState=c=>dueState(c.followUp,ACTIVE_STAGES.includes(c.stage));
+const captFollowState=k=>dueState(k.followUp,CAPT_ACTIVE.includes(k.stage));
 
 /* ---------- Teléfonos (Bolivia) ---------- */
 function waNumber(phone){let d=String(phone||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.length===8&&/^[67]/.test(d))d='591'+d;return d;}
@@ -76,17 +92,30 @@ function waLink(c){const first=(c.name||'').trim().split(/\s+/)[0]||'';const tex
 const telLink=p=>'tel:'+String(p||'').replace(/[^\d+]/g,'');
 const samePhone=(a,b)=>{const x=waNumber(a),y=waNumber(b);return x&&y&&x.slice(-8)===y.slice(-8);};
 
-/* ---------- Toast ---------- */
+const icon=n=>`<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
+
+/* ---------- Toast (se muestra también encima de una ficha abierta) ---------- */
 let toastTimer;
-function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600);}
+function toast(msg){
+  const t=$('#toast'),host=$$('dialog[open]').at(-1)||document.body;
+  if(t.parentNode!==host)host.appendChild(t);
+  t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600);
+}
+
+/* ---------- Grupos de botones (etapa, interés, etc.) ---------- */
+function setChip(groupSel,inputSel,attr,value){$(inputSel).value=value;$$(groupSel+' button').forEach(b=>b.classList.toggle('on',b.dataset[attr]===value));}
+function bindChips(groupSel,attr,fn){$(groupSel).addEventListener('click',e=>{const b=e.target.closest(`[data-${attr}]`);if(b)fn(b.dataset[attr]);});}
 
 /* ---------- Navegación ---------- */
+const VIEW_TITLE={todayView:'Hoy',clientsView:'Clientes',captView:'Captaciones',visitsView:'Visitas',statsView:'Reportes',settingsView:'Ajustes'};
+const FAB_LABEL={todayView:'Nuevo cliente',clientsView:'Nuevo cliente',captView:'Nueva captación',visitsView:'Nueva visita'};
 let currentView='todayView';
 function showView(id){
   currentView=id;
   $$('.view').forEach(v=>v.classList.toggle('active',v.id===id));
   $$('.tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.view===id));
-  $('#fab').hidden=!(id==='todayView'||id==='clientsView');
+  $('#viewTitle').textContent=VIEW_TITLE[id];
+  const fab=$('#fab');fab.hidden=!FAB_LABEL[id];if(FAB_LABEL[id])fab.setAttribute('aria-label',FAB_LABEL[id]);
   render();window.scrollTo(0,0);
 }
 
@@ -94,121 +123,228 @@ function showView(id){
 function render(){
   if(currentView==='todayView')renderToday();
   else if(currentView==='clientsView')renderClients();
+  else if(currentView==='captView')renderCapts();
   else if(currentView==='visitsView')renderVisits();
-  else if(currentView==='statsView')renderStats();
+  else if(currentView==='statsView')renderReports();
   else if(currentView==='settingsView')renderSettings();
+  updateTabBadge();
 }
-function clientItem(c,extra=''){
-  const fs=followState(c);
-  const badge=fs==='late'?'<span class="badge late">Atrasado</span>':fs==='today'?'<span class="badge today">Hoy</span>':'';
-  const want=[c.operation&&({venta:'Compra',alquiler:'Alquiler',anticretico:'Anticrético'}[c.operation]),c.type,c.zone,c.budget&&money(c.budget,c.currency)].filter(Boolean).join(' · ');
+const OP_LABEL={venta:'Compra',alquiler:'Alquiler',anticretico:'Anticrético'};
+const OP_CAPT={venta:'Venta',alquiler:'Alquiler',anticretico:'Anticrético'};
+const TYPE_LABEL={casa:'Casa',departamento:'Depto.',terreno:'Terreno',local:'Local',oficina:'Oficina',cuarto:'Cuarto'};
+function wantText(c){return [OP_LABEL[c.operation],TYPE_LABEL[c.type]||c.type,c.zone,c.budget&&money(c.budget,c.currency)].filter(Boolean).join(' · ');}
+function captText(k){return [TYPE_LABEL[k.type]||k.type,OP_CAPT[k.operation],k.zone,k.price&&money(k.price,k.currency)].filter(Boolean).join(' · ');}
+const contactButtons=(r,kind,label=true)=>`<div class="item-actions"><a class="round wa" href="${waLink(r)}" target="_blank" rel="noopener" data-contact="whatsapp" data-kind="${kind}" data-id="${r.id}" aria-label="WhatsApp a ${esc(r.name)}">${icon('chat')}</a>${label?`<a class="round" href="${telLink(r.phone)}" data-contact="llamada" data-kind="${kind}" data-id="${r.id}" aria-label="Llamar a ${esc(r.name)}">${icon('phone')}</a>`:''}</div>`;
+const dueBadge=fs=>fs==='late'?'<span class="badge late">Atrasado</span>':fs==='today'?'<span class="badge today">Hoy</span>':'';
+function clientItem(c,detail){
+  const badges=dueBadge(followState(c))+`<span class="badge">${esc(STAGE_LABEL[c.stage]||'')}</span>`;
+  const text=detail??esc(wantText(c)||c.phone);
   return `<div class="item" data-client="${c.id}">
     <div class="avatar">${esc(initials(c.name))}<i class="p-${esc(c.priority||'tibia')}"></i></div>
-    <div class="item-main"><strong>${esc(c.name)}</strong>
-      <small>${badge}<span class="badge">${esc(STAGE_LABEL[c.stage]||'')}</span>${extra||esc(want||c.phone)}</small></div>
-    <div class="item-actions"><a class="round wa" href="${waLink(c)}" target="_blank" rel="noopener" data-contact="whatsapp" data-id="${c.id}" aria-label="WhatsApp">💬</a><a class="round" href="${telLink(c.phone)}" data-contact="llamada" data-id="${c.id}" aria-label="Llamar">📞</a></div>
+    <div class="item-main"><strong>${esc(c.name)}</strong><span class="meta">${badges}</span>${text?`<small>${text}</small>`:''}</div>
+    ${contactButtons(c,'client')}
+  </div>`;
+}
+function captItem(k,detail){
+  const badges=dueBadge(captFollowState(k))+`<span class="badge ${k.stage==='captada'||k.stage==='cerrada'?'done':k.stage==='perdida'?'off':''}">${esc(CAPT_LABEL[k.stage]||'')}</span>`+(k.code?`<span class="badge">${esc(k.code)}</span>`:'')+(k.exclusive?'<span class="badge">Exclusiva</span>':'');
+  const text=detail??esc(captText(k)||k.phone);
+  return `<div class="item" data-capt="${k.id}">
+    <div class="avatar capt">${icon('key')}</div>
+    <div class="item-main"><strong>${esc(k.name)}</strong><span class="meta">${badges}</span>${text?`<small>${text}</small>`:''}</div>
+    ${contactButtons(k,'capt')}
   </div>`;
 }
 const emptyMsg=t=>`<div class="empty">${t}</div>`;
-const kpi=(label,value,cls='')=>`<div class="kpi ${cls}"><span>${label}</span><strong>${value}</strong></div>`;
+const kpi=(label,value,cls='',target='',sub='')=>`<button type="button" class="kpi ${cls}${value?'':' zero'}"${target?` data-goto="${target}"`:''}><span>${label}</span><strong>${value}</strong>${sub?`<em>${sub}</em>`:''}</button>`;
+const block=(id,title,items,cls='')=>items.length?`<div class="block ${cls}" id="${id}"><h2>${title}<span class="n">${items.length}</span></h2><div class="list">${items.join('')}</div></div>`:'';
+const withWhen=(r,txt)=>esc(whenLabel(r.followUp)+(txt?' · '+txt:''));
 
-function renderToday(){
+/* ---------- Hoy ---------- */
+function todayData(){
   const active=data.clients.filter(c=>ACTIVE_STAGES.includes(c.stage));
   const late=active.filter(c=>followState(c)==='late').sort((a,b)=>a.followUp.localeCompare(b.followUp));
   const today=active.filter(c=>followState(c)==='today').sort((a,b)=>a.followUp.localeCompare(b.followUp));
-  const fresh=data.clients.filter(c=>c.stage==='nuevo'&&!c.log.some(l=>l.type!=='etapa')).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
-  const now=nowISO(),week=addDays(7,23);
-  const visits=data.visits.filter(v=>v.status==='programada'&&v.date>=now.slice(0,10)&&v.date<=week).sort((a,b)=>a.date.localeCompare(b.date));
-  $('#todayKpis').innerHTML=kpi('Clientes activos',active.length)+kpi('Atrasados',late.length,late.length?'alert':'')+kpi('Para hoy',today.length)+kpi('Visitas 7 días',visits.length);
-  $('#overdueList').innerHTML=late.map(c=>clientItem(c,esc(whenLabel(c.followUp)))).join('')||emptyMsg('¡Al día! No tienes seguimientos atrasados.');
-  $('#todayList').innerHTML=today.map(c=>clientItem(c,esc(whenLabel(c.followUp)))).join('')||emptyMsg('Nada programado para hoy.');
-  $('#upcomingVisits').innerHTML=visits.map(visitItem).join('')||emptyMsg('Sin visitas programadas esta semana.');
-  $('#newList').innerHTML=fresh.slice(0,10).map(c=>clientItem(c)).join('')||emptyMsg('Todos tus clientes nuevos ya fueron contactados.');
+  const busy=new Set([...late,...today].map(c=>c.id));
+  const fresh=data.clients.filter(c=>c.stage==='nuevo'&&!busy.has(c.id)&&!c.log.some(l=>l.type!=='etapa')).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+  const week=addDays(7,23),today0=todayStr();
+  const visits=data.visits.filter(v=>v.status==='programada'&&v.date>=today0&&v.date<=week).sort((a,b)=>a.date.localeCompare(b.date));
+  const capts=data.captations.filter(k=>['late','today'].includes(captFollowState(k))).sort((a,b)=>a.followUp.localeCompare(b.followUp));
+  const captLate=capts.filter(k=>captFollowState(k)==='late').length;
+  return {active,late,today,fresh,visits,capts,captLate};
+}
+function updateTabBadge(){
+  const {late,today,capts}=todayData(),n=late.length+today.length+capts.length,b=$('#todayCount');
+  b.hidden=!n;b.textContent=n>99?'99+':n;
+}
+function renderToday(){
+  const h=new Date().getHours(),name=(S().name||'').trim().split(/\s+/)[0];
+  const hi=h<12?'Buenos días':h<19?'Buenas tardes':'Buenas noches';
+  $('#hello').innerHTML=`${hi}${name?', '+esc(name):''}<small>${esc(new Intl.DateTimeFormat('es-BO',{weekday:'long',day:'numeric',month:'long'}).format(new Date()).replace(/^./,m=>m.toUpperCase()))}</small>`;
+  if(!data.clients.length&&!data.captations.length){
+    $('#todayKpis').hidden=true;
+    $('#todayBlocks').innerHTML=`<div class="card welcome"><div class="big-emoji">🏡</div><h2>Empecemos</h2><p>Agrega a tu primer cliente o tu primera captación: solo necesitas nombre y celular.</p><div class="stack"><button class="primary big full" data-new-client>Agregar cliente</button><button class="secondary full" data-new-capt>Agregar captación</button></div></div>`;
+    return;
+  }
+  const {late,today,fresh,visits,capts,captLate}=todayData();
+  const nLate=late.length+captLate,nToday=today.length+capts.length-captLate;
+  $('#todayKpis').hidden=false;
+  $('#todayKpis').innerHTML=kpi('Atrasados',nLate,nLate?'alert':'',late.length?'b-late':'b-capt')+kpi('Para hoy',nToday,'',today.length?'b-today':'b-capt')+kpi('Visitas 7 días',visits.length,'','b-visits');
+  const html=block('b-late','Clientes atrasados',late.map(c=>clientItem(c,withWhen(c,wantText(c)))),'alert')
+    +block('b-today','Clientes para hoy',today.map(c=>clientItem(c,withWhen(c,wantText(c)))))
+    +block('b-capt','Captaciones para seguir',capts.map(k=>captItem(k,withWhen(k,captText(k)))),captLate?'alert':'')
+    +block('b-visits','Visitas próximas',visits.map(visitItem))
+    +block('b-new','Nuevos sin contactar',fresh.slice(0,10).map(c=>clientItem(c)));
+  $('#todayBlocks').innerHTML=(nLate||nToday?'':`<div class="allclear"><span>✅</span><div>¡Estás al día! No tienes seguimientos pendientes para hoy.</div></div>`)+html;
 }
 
+/* ---------- Clientes ---------- */
+const QUICK_FILTERS=[
+  ['activos','Activos',c=>ACTIVE_STAGES.includes(c.stage)],
+  ['pendientes','Pendientes',c=>['late','today'].includes(followState(c))],
+  ['caliente','🔥 Calientes',c=>c.priority==='caliente'&&ACTIVE_STAGES.includes(c.stage)],
+  ...STAGES.map(([k,l])=>[k,l,c=>c.stage===k]),
+  ['todos','Todos',()=>true],
+];
+let quickFilter='activos';
+const chipsHTML=(filters,list,current)=>filters.map(([k,l,f])=>`<button type="button" role="tab" data-f="${k}" class="${k===current?'on':''}" aria-selected="${k===current}">${esc(l)}<span class="n">${list.filter(f).length}</span></button>`).join('');
+const fold=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+function textMatch(fields,q){const hay=fold(fields.join(' '));return fold(q).split(/\s+/).every(w=>hay.includes(w));}
+function phoneMatch(q,...phones){const digits=q.replace(/\D/g,'');return digits.length>=4&&phones.some(p=>waNumber(p).includes(digits));}
 function matchesQuery(c,q){
   if(!q)return true;
   const code=normalizeCode(q);
   if(code&&c.properties.some(p=>p.code===code))return true;
-  const digits=q.replace(/\D/g,'');
-  if(digits.length>=4&&(waNumber(c.phone).includes(digits)||waNumber(c.phone2).includes(digits)))return true;
-  const hay=[c.name,c.zone,c.notes,c.type,c.source,...c.tags,...c.properties.map(p=>p.code+' '+(p.note||''))].join(' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
-  return q.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').split(/\s+/).every(w=>hay.includes(w));
+  if(phoneMatch(q,c.phone,c.phone2))return true;
+  return textMatch([c.name,c.zone,c.notes,c.type,c.source,...c.tags,...c.properties.map(p=>p.code+' '+(p.note||''))],q);
 }
 function renderClients(){
-  const q=$('#clientSearch').value.trim(),st=$('#filterStage').value,pr=$('#filterPriority').value,so=$('#filterSource').value,sort=$('#sortClients').value;
-  let list=data.clients.filter(c=>(!st||c.stage===st)&&(!pr||c.priority===pr)&&(!so||c.source===so)&&matchesQuery(c,q));
+  $('#quickFilters').innerHTML=chipsHTML(QUICK_FILTERS,data.clients,quickFilter);
+  const q=$('#clientSearch').value.trim(),so=$('#filterSource').value,sort=$('#sortClients').value;
+  // Al buscar se busca en todos los clientes, no solo en el filtro rápido.
+  const qf=q?()=>true:(QUICK_FILTERS.find(f=>f[0]===quickFilter)||QUICK_FILTERS[0])[2];
+  let list=data.clients.filter(c=>qf(c)&&(!so||c.source===so)&&matchesQuery(c,q));
   const far='9999';
   if(sort==='follow')list.sort((a,b)=>((ACTIVE_STAGES.includes(a.stage)&&a.followUp)||far).localeCompare((ACTIVE_STAGES.includes(b.stage)&&b.followUp)||far)||(PRIORITY_ORDER[a.priority]-PRIORITY_ORDER[b.priority]));
   else if(sort==='recent')list.sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
   else list.sort((a,b)=>a.name.localeCompare(b.name,'es'));
-  $('#clientCount').textContent=`${list.length} de ${data.clients.length} clientes`;
-  $('#clientList').innerHTML=list.map(c=>clientItem(c,c.followUp&&ACTIVE_STAGES.includes(c.stage)?esc(whenLabel(c.followUp)+' · '+(c.phone||'')):'')).join('')||emptyMsg(data.clients.length?'Ningún cliente coincide con la búsqueda.':'Aún no tienes clientes. Toca + para agregar el primero.');
+  $('#clientCount').textContent=q?`${list.length} resultado${list.length===1?'':'s'} en todos tus clientes`:`${list.length} cliente${list.length===1?'':'s'}`;
+  $('#clientList').innerHTML=list.map(c=>clientItem(c,c.followUp&&ACTIVE_STAGES.includes(c.stage)?withWhen(c,wantText(c)):undefined)).join('')
+    ||(data.clients.length?emptyMsg('Ningún cliente coincide.'):emptyMsg('Aún no tienes clientes.<br><button class="primary" data-new-client>Agregar el primero</button>'));
+}
+
+/* ---------- Captaciones: lista ---------- */
+const CAPT_FILTERS=[
+  ['activas','En proceso',k=>['prospecto','contactado','visita','documentos'].includes(k.stage)],
+  ['pendientes','Pendientes',k=>['late','today'].includes(captFollowState(k))],
+  ...CAPT_STAGES.map(([s,l])=>[s,l,k=>k.stage===s]),
+  ['todas','Todas',()=>true],
+];
+let captFilter='activas';
+function captMatches(k,q){
+  if(!q)return true;
+  const code=normalizeCode(q);if(code&&k.code===code)return true;
+  if(phoneMatch(q,k.phone,k.phone2))return true;
+  return textMatch([k.name,k.zone,k.address,k.notes,TYPE_FULL[k.type],k.source,k.code],q);
+}
+function renderCapts(){
+  $('#captFilters').innerHTML=chipsHTML(CAPT_FILTERS,data.captations,captFilter);
+  const q=$('#captSearch').value.trim();
+  const f=q?()=>true:(CAPT_FILTERS.find(x=>x[0]===captFilter)||CAPT_FILTERS[0])[2];
+  const list=data.captations.filter(k=>f(k)&&captMatches(k,q)).sort((a,b)=>((CAPT_ACTIVE.includes(a.stage)&&a.followUp)||'9999').localeCompare((CAPT_ACTIVE.includes(b.stage)&&b.followUp)||'9999')||(b.updatedAt||'').localeCompare(a.updatedAt||''));
+  $('#captCount').textContent=q?`${list.length} resultado${list.length===1?'':'s'} en todas tus captaciones`:`${list.length} captaci${list.length===1?'ón':'ones'}`;
+  $('#captList').innerHTML=list.map(k=>captItem(k,k.followUp&&CAPT_ACTIVE.includes(k.stage)?withWhen(k,captText(k)):undefined)).join('')
+    ||(data.captations.length?emptyMsg('Ninguna captación en este filtro.'):emptyMsg('Aquí anotas los inmuebles que estás captando y con qué propietario.<br><button class="primary" data-new-capt>Agregar la primera</button>'));
+}
+
+/* ---------- Diálogos (el botón "atrás" del celular los cierra) ---------- */
+let dirty=false;
+const ASK_LEAVE='Tienes cambios sin guardar. ¿Salir sin guardar?';
+function fillSelect(sel,opts,first){sel.innerHTML=(first?`<option value="">${first}</option>`:'')+opts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('');}
+function openDialog(d){dirty=false;d.showModal();history.pushState({dialog:d.id},'');d.querySelector('.sheet-body').scrollTop=0;}
+function closeDialog(d,force){
+  if(!d.open)return true;
+  if(!force&&dirty&&!confirm(ASK_LEAVE))return false;
+  dirty=false;d.close();
+  if(history.state&&history.state.dialog===d.id)history.back();
+  return true;
+}
+function switchDialog(from,fn){ // cerrar una ficha y abrir otra sin que el "atrás" pendiente cierre la nueva
+  if(history.state&&history.state.dialog===from.id){addEventListener('popstate',()=>setTimeout(fn,0),{once:true});closeDialog(from,true);}
+  else{from.close();fn();}
+}
+addEventListener('popstate',()=>{
+  const open=$$('dialog[open]');if(!open.length)return;
+  if(dirty&&!confirm(ASK_LEAVE)){history.pushState({dialog:open.at(-1).id},'');return;}
+  dirty=false;open.forEach(d=>d.close());
+});
+function soonISO(){const h=Math.min(new Date().getHours()+2,21);return addDays(0,h);}
+function quickDate(d){return d===''?'':d==='0'?soonISO():addDays(+d);}
+function logHTML(log){
+  return [...log].sort((a,b)=>b.date.localeCompare(a.date)).map(l=>`<div class="log ${l.type==='etapa'?'etapa':''}"><div><small>${LOG_ICON[l.type]||'•'} ${esc(dtf.format(new Date(l.date)))}</small><p>${esc(l.note)}</p></div><button type="button" data-del-log="${l.id}" aria-label="Borrar">${icon('x')}</button></div>`).join('')||'<p class="muted small">Sin interacciones todavía. Al tocar WhatsApp o Llamar se anotan solas.</p>';
+}
+function contactBarHTML(r,kind){
+  return r.phone&&r.id?`<a class="wa" href="${waLink(r)}" target="_blank" rel="noopener" data-contact="whatsapp" data-kind="${kind}" data-id="${r.id}">${icon('chat')} WhatsApp</a><a class="call" href="${telLink(r.phone)}" data-contact="llamada" data-kind="${kind}" data-id="${r.id}">${icon('phone')} Llamar</a>`:'';
+}
+function dupWarning(el,phone,id,list,what){
+  const dup=phone.replace(/\D/g,'').length>=7&&list.find(r=>r.id!==id&&(samePhone(r.phone,phone)||samePhone(r.phone2,phone)));
+  el.hidden=!dup;if(dup)el.textContent=`⚠ Ya existe ${what} con este celular: ${dup.name}`;
 }
 
 /* ---------- Ficha de cliente ---------- */
 let editing=null; // copia de trabajo del cliente abierto
-function fillSelect(sel,opts,first){sel.innerHTML=(first?`<option value="">${first}</option>`:'')+opts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('');}
-function openDialog(d){d.showModal();history.pushState({dialog:d.id},'');}
-function closeDialog(d){if(d.open){d.close();if(history.state&&history.state.dialog===d.id)history.back();}}
-addEventListener('popstate',()=>{$$('dialog[open]').forEach(d=>d.close());});
-
+const setStage=s=>{setChip('#stageChips','#cStage','s',s);toggleStageBoxes();};
+const setPriority=p=>setChip('#priorityChips','#cPriority','p',p);
+const setLogType=t=>setChip('#logTypes','#logType','t',t);
 function openClient(id){
   const c=id?clientById(id):null;
   editing=c?JSON.parse(JSON.stringify(c)):{id:'',properties:[],log:[],tags:[]};
   $('#clientTitle').textContent=c?c.name:'Nuevo cliente';
   $('#cId').value=c?c.id:'';
   $('#cName').value=c?.name||'';$('#cPhone').value=c?.phone||'';$('#cPhone2').value=c?.phone2||'';
-  $('#cSource').value=c?.source||SOURCES[0];$('#cPriority').value=c?.priority||'tibia';$('#cTags').value=(c?.tags||[]).join(', ');
-  $('#cStage').value=c?.stage||'nuevo';$('#cFollowUp').value=c?c.followUp||'':addDays(0,new Date().getHours()+2>22?22:new Date().getHours()+2);
+  $('#cSource').value=c?.source||SOURCES[0];setPriority(c?.priority||'tibia');$('#cTags').value=(c?.tags||[]).join(', ');
+  setStage(c?.stage||'nuevo');$('#cFollowUp').value=c?c.followUp||'':soonISO();
   $('#cLostReason').value=c?.lostReason||'';
   const k=c?.closing||{};$('#kDate').value=k.date||todayStr();$('#kCode').value=k.code||(c?.properties.at(-1)?.code||'');$('#kAmount').value=k.amount||'';$('#kCurrency').value=k.currency||'USD';$('#kPct').value=k.pct??S().commission;
   $('#cOperation').value=c?.operation||'';$('#cType').value=c?.type||'';$('#cBudget').value=c?.budget||'';$('#cCurrency').value=c?.currency||'USD';
   $('#cZone').value=c?.zone||'';$('#cBedrooms').value=c?.bedrooms??'';$('#cPayment').value=c?.payment||'';$('#cNotes').value=c?.notes||'';
-  $('#codeInput').value='';$('#codeNote').value='';$('#codeError').hidden=true;$('#logNote').value='';$('#dupWarning').hidden=true;
-  $('#deleteClient').hidden=!c;$('#historyBox').hidden=false;
-  renderContactBar();renderCodes();renderLog();toggleStageBoxes();calcCommission();
+  $('#codeInput').value='';$('#codeNote').value='';$('#codeError').hidden=true;$('#logNote').value='';$('#dupWarning').hidden=true;setLogType('llamada');
+  $('#clientDialog details.more').open=!!(c&&(c.phone2||c.tags?.length||c.bedrooms!==''&&c.bedrooms!=null||c.payment));
+  $('#deleteClient').hidden=!c;
+  renderContactBar();renderCodes();renderLog();calcCommission();
   openDialog($('#clientDialog'));
-  if(!c)$('#cName').focus();
+  if(!c)setTimeout(()=>$('#cName').focus(),60);
 }
-function renderContactBar(){
-  const phone=$('#cPhone').value.trim();
-  $('#contactBar').innerHTML=phone&&$('#cId').value?`<a class="wa" href="${waLink({name:$('#cName').value,phone})}" target="_blank" rel="noopener" data-contact="whatsapp" data-id="${$('#cId').value}">💬 WhatsApp</a><a class="call" href="${telLink(phone)}" data-contact="llamada" data-id="${$('#cId').value}">📞 Llamar</a>`:'';
-}
+function renderContactBar(){$('#contactBar').innerHTML=contactBarHTML({id:$('#cId').value,name:$('#cName').value,phone:$('#cPhone').value.trim()},'client');}
 function renderCodes(){
-  $('#codeList').innerHTML=editing.properties.map((p,i)=>`<div class="code"><strong>${esc(p.code)}</strong><span>${esc(p.note||'')}${p.date?' · '+esc(df.format(new Date(p.date))):''}</span><button type="button" data-del-code="${i}" aria-label="Quitar">✕</button></div>`).join('')||'<p class="muted small">Aún no hay propiedades registradas.</p>';
+  $('#codeList').innerHTML=editing.properties.map((p,i)=>`<div class="code"><strong>${esc(p.code)}</strong><span>${esc(p.note||'')}${p.date?(p.note?' · ':'')+esc(fmtDay(p.date)):''}</span><button type="button" data-del-code="${i}" aria-label="Quitar ${esc(p.code)}">${icon('x')}</button></div>`).join('');
 }
-function renderLog(){
-  $('#logList').innerHTML=[...editing.log].sort((a,b)=>b.date.localeCompare(a.date)).map(l=>`<div class="log"><small><span>${LOG_ICON[l.type]||'•'} ${esc(dtf.format(new Date(l.date)))}</span><button type="button" data-del-log="${l.id}" aria-label="Borrar">✕</button></small><p>${esc(l.note)}</p></div>`).join('')||'<p class="muted small">Sin interacciones registradas.</p>';
-}
-function toggleStageBoxes(){const s=$('#cStage').value;$('#lostBox').hidden=s!=='perdido';$('#closeBox').hidden=s!=='cerrado';}
+function renderLog(){$('#logList').innerHTML=logHTML(editing.log);}
+function toggleStageBoxes(){const s=$('#cStage').value;$('#lostBox').hidden=s!=='perdido';$('#closeBox').hidden=s!=='cerrado';$('#followField').hidden=!ACTIVE_STAGES.includes(s);}
 function commissionBs(k){if(!k||!k.amount)return 0;const v=k.amount*(k.pct||0)/100;return k.currency==='USD'?v*S().rate:v;}
 function calcCommission(){const k={amount:+$('#kAmount').value,pct:+$('#kPct').value,currency:$('#kCurrency').value};const bs=commissionBs(k);$('#kResult').textContent=bs?`Bs ${bs.toLocaleString('es-BO',{maximumFractionDigits:0})}`+(k.currency==='USD'?` ($us ${(bs/S().rate).toLocaleString('es-BO',{maximumFractionDigits:0})})`:''):'—';}
-function checkDuplicate(){
-  const p=$('#cPhone').value,id=$('#cId').value;
-  const dup=p.replace(/\D/g,'').length>=7&&data.clients.find(c=>c.id!==id&&(samePhone(c.phone,p)||samePhone(c.phone2,p)));
-  $('#dupWarning').hidden=!dup;if(dup)$('#dupWarning').textContent=`⚠ Ya existe un cliente con este celular: ${dup.name}`;
-}
 function addCode(){
+  if(!$('#codeInput').value.trim()){$('#codeInput').focus();return;}
   const code=normalizeCode($('#codeInput').value);
-  if(!code){$('#codeError').textContent='Código no válido. Ejemplos: DOM-000123, 123';$('#codeError').hidden=false;return;}
+  if(!code){$('#codeError').textContent='Código no válido. Ejemplos: 123 o DOM-000123';$('#codeError').hidden=false;return;}
   $('#codeError').hidden=true;
   const note=$('#codeNote').value.trim(),ex=editing.properties.find(p=>p.code===code);
   if(ex){if(note)ex.note=note;}else editing.properties.push({code,note,date:todayStr()});
-  $('#codeInput').value='';$('#codeNote').value='';renderCodes();
+  $('#codeInput').value='';$('#codeNote').value='';renderCodes();dirty=true;
   if(!$('#kCode').value)$('#kCode').value=code;
 }
 function addLog(){
   const note=$('#logNote').value.trim();if(!note){$('#logNote').focus();return;}
   editing.log.push({id:uid(),type:$('#logType').value,date:nowISO(),note});
-  $('#logNote').value='';renderLog();
+  $('#logNote').value='';renderLog();dirty=true;
   // al registrar un contacto, sugerir el próximo seguimiento
   if(!$('#cFollowUp').value||new Date($('#cFollowUp').value)<new Date())$('#cFollowUp').value=addDays(+S().followDays||3);
-  if($('#cStage').value==='nuevo'&&$('#logType').value!=='nota'){$('#cStage').value='contactado';toggleStageBoxes();}
+  if($('#cStage').value==='nuevo'&&$('#logType').value!=='nota')setStage('contactado');
 }
 function saveClient(){
   const name=$('#cName').value.trim(),phone=$('#cPhone').value.trim();
-  if(!name||!phone){toast('Nombre y celular son obligatorios');return false;}
+  if(!name){toast('Escribe el nombre del cliente');$('#cName').focus();return false;}
+  if(!phone){toast('Escribe el celular del cliente');$('#cPhone').focus();return false;}
+  if($('#codeInput').value.trim())addCode(); // un código escrito y no añadido también se guarda
   const id=$('#cId').value||uid(),prev=clientById(id),now=nowISO(),stage=$('#cStage').value;
   const c={...editing,id,name,phone,phone2:$('#cPhone2').value.trim(),source:$('#cSource').value,priority:$('#cPriority').value,
     tags:$('#cTags').value.split(',').map(t=>t.trim()).filter(Boolean),stage,followUp:$('#cFollowUp').value,
@@ -219,27 +355,98 @@ function saveClient(){
   else delete c.closing;
   if(!prev||prev.stage!==stage){c.stageDate=now;if(prev)c.log.push({id:uid(),type:'etapa',date:now,note:`Etapa: ${STAGE_LABEL[prev.stage]} → ${STAGE_LABEL[stage]}`});}
   if(prev)Object.assign(prev,c);else data.clients.push(c);
-  saveData();toast(prev?'Cliente actualizado':'Cliente creado');render();return true;
+  editing=JSON.parse(JSON.stringify(c));$('#cId').value=id;
+  saveData();toast(prev?'Cliente guardado':'Cliente creado');render();return true;
 }
 function deleteClient(){
   const id=$('#cId').value,c=clientById(id);if(!c)return;
   const nv=data.visits.filter(v=>v.clientId===id).length;
   if(!confirm(`¿Eliminar a ${c.name}?${nv?`\nTambién se borrarán sus ${nv} visitas.`:''}\nEsta acción no se puede deshacer.`))return;
   data.clients=data.clients.filter(x=>x.id!==id);data.visits=data.visits.filter(v=>v.clientId!==id);
-  saveData();closeDialog($('#clientDialog'));render();toast('Cliente eliminado');
+  saveData();closeDialog($('#clientDialog'),true);render();toast('Cliente eliminado');
 }
-function logContact(id,type){
-  const c=clientById(id);if(!c||!S().autoLog)return;
+
+/* ---------- Ficha de captación ---------- */
+let editingCapt=null;
+const setCaptStage=s=>{setChip('#qStageChips','#qStage','s',s);toggleCaptBoxes();};
+const setCaptLogType=t=>setChip('#qLogTypes','#qLogType','t',t);
+function toggleCaptBoxes(){
+  const s=$('#qStage').value,captured=s==='captada'||s==='cerrada';
+  $('#qCapturedBox').hidden=!captured;$('#qLostBox').hidden=s!=='perdida';$('#qFollowField').hidden=!CAPT_ACTIVE.includes(s);
+  if(captured&&!$('#qCapturedAt').value)$('#qCapturedAt').value=todayStr();
+}
+function updateDocsCount(){const n=$$('#qDocs input:checked').length;$('#qDocsCount').textContent=`${n} de ${CAPT_DOCS.length}`;}
+function openCapt(id){
+  const k=id?captById(id):null;
+  editingCapt=k?JSON.parse(JSON.stringify(k)):{id:'',log:[],docs:{}};
+  $('#qTitle').textContent=k?k.name:'Nueva captación';
+  $('#qId').value=k?.id||'';$('#qName').value=k?.name||'';$('#qPhone').value=k?.phone||'';$('#qPhone2').value=k?.phone2||'';
+  $('#qSource').value=k?.source||CAPT_SOURCES[0];$('#qOperation').value=k?.operation||'venta';$('#qType').value=k?.type||'casa';
+  $('#qZone').value=k?.zone||'';$('#qAddress').value=k?.address||'';$('#qPrice').value=k?.price||'';$('#qCurrency').value=k?.currency||'USD';
+  $('#qCode').value=k?.code||'';$('#qExclusive').checked=!!k?.exclusive;$('#qPct').value=k?.pct??'';
+  $('#qCapturedAt').value=k?.capturedAt||'';$('#qLostReason').value=k?.lostReason||'';
+  setCaptStage(k?.stage||'prospecto');$('#qFollowUp').value=k?k.followUp||'':soonISO();
+  $('#qDocs').innerHTML=CAPT_DOCS.map(([d,l])=>`<label><input type="checkbox" data-doc="${d}" ${editingCapt.docs[d]?'checked':''} /> ${l}</label>`).join('');updateDocsCount();
+  $('#qNotes').value=k?.notes||'';$('#qLogNote').value='';setCaptLogType('llamada');$('#qDupWarning').hidden=true;
+  $('#captDialog details.more').open=!!(k&&(k.phone2||k.pct));
+  $('#qDelete').hidden=!k;
+  renderCaptContactBar();renderCaptLog();
+  openDialog($('#captDialog'));
+  if(!k)setTimeout(()=>$('#qName').focus(),60);
+}
+function renderCaptContactBar(){$('#qContactBar').innerHTML=contactBarHTML({id:$('#qId').value,name:$('#qName').value,phone:$('#qPhone').value.trim()},'capt');}
+function renderCaptLog(){$('#qLogList').innerHTML=logHTML(editingCapt.log);}
+function addCaptLog(){
+  const note=$('#qLogNote').value.trim();if(!note){$('#qLogNote').focus();return;}
+  editingCapt.log.push({id:uid(),type:$('#qLogType').value,date:nowISO(),note});
+  $('#qLogNote').value='';renderCaptLog();dirty=true;
+  if(!$('#qFollowUp').value||new Date($('#qFollowUp').value)<new Date())$('#qFollowUp').value=addDays(+S().followDays||3);
+  if($('#qStage').value==='prospecto'&&$('#qLogType').value!=='nota')setCaptStage('contactado');
+}
+function saveCapt(){
+  const name=$('#qName').value.trim(),phone=$('#qPhone').value.trim();
+  if(!name){toast('Escribe el nombre del propietario');$('#qName').focus();return false;}
+  if(!phone){toast('Escribe el celular del propietario');$('#qPhone').focus();return false;}
+  const rawCode=$('#qCode').value.trim(),code=rawCode?normalizeCode(rawCode):'';
+  if(rawCode&&!code){toast('Código no válido (ej.: 123 o DOM-000123)');$('#qCode').focus();return false;}
+  const id=$('#qId').value||uid(),prev=captById(id),now=nowISO(),stage=$('#qStage').value;
+  const docs={};$$('#qDocs input').forEach(i=>{if(i.checked)docs[i.dataset.doc]=true;});
+  const k={...editingCapt,id,name,phone,phone2:$('#qPhone2').value.trim(),source:$('#qSource').value,operation:$('#qOperation').value,type:$('#qType').value,
+    zone:$('#qZone').value.trim(),address:$('#qAddress').value.trim(),price:+$('#qPrice').value||0,currency:$('#qCurrency').value,code,
+    exclusive:$('#qExclusive').checked,pct:$('#qPct').value===''?'':+$('#qPct').value,stage,
+    capturedAt:(stage==='captada'||stage==='cerrada')?($('#qCapturedAt').value||todayStr()):(prev?.capturedAt&&stage==='perdida'?prev.capturedAt:''),
+    lostReason:stage==='perdida'?$('#qLostReason').value:'',followUp:$('#qFollowUp').value,docs,notes:$('#qNotes').value.trim(),
+    createdAt:prev?.createdAt||now,updatedAt:now};
+  if(!prev||prev.stage!==stage){k.stageDate=now;if(prev)k.log.push({id:uid(),type:'etapa',date:now,note:`Etapa: ${CAPT_LABEL[prev.stage]} → ${CAPT_LABEL[stage]}`});}
+  if(prev)Object.assign(prev,k);else data.captations.push(k);
+  editingCapt=JSON.parse(JSON.stringify(k));$('#qId').value=id;
+  saveData();toast(stage==='captada'&&prev?.stage!=='captada'?'¡Captación registrada! 🎉':prev?'Captación guardada':'Captación creada');render();return true;
+}
+function deleteCapt(){
+  const id=$('#qId').value,k=captById(id);if(!k)return;
+  if(!confirm(`¿Eliminar la captación de ${k.name}?\nEsta acción no se puede deshacer.`))return;
+  data.captations=data.captations.filter(x=>x.id!==id);
+  saveData();closeDialog($('#captDialog'),true);render();toast('Captación eliminada');
+}
+
+/* ---------- Registro automático al tocar WhatsApp / Llamar ---------- */
+function logContact(id,type,kind){
+  const isCapt=kind==='capt',r=isCapt?captById(id):clientById(id);if(!r||!S().autoLog)return;
   const now=nowISO();
   const entry={id:uid(),type,date:now,note:type==='whatsapp'?'Escribí por WhatsApp':'Llamé'};
-  c.log.push(entry);
-  if(c.stage==='nuevo'){c.stage='contactado';c.stageDate=now;}
-  if(!c.followUp||new Date(c.followUp)<new Date())c.followUp=addDays(+S().followDays||3);
-  c.updatedAt=now;saveData();
-  if(editing&&editing.id===id&&$('#clientDialog').open){
-    editing.log.push({...entry});editing.stage=c.stage;editing.stageDate=c.stageDate;renderLog();
-    if($('#cStage').value==='nuevo'){$('#cStage').value=c.stage;toggleStageBoxes();}
-    if(!$('#cFollowUp').value||new Date($('#cFollowUp').value)<new Date())$('#cFollowUp').value=c.followUp;
+  r.log.push(entry);
+  const first=isCapt?'prospecto':'nuevo',next='contactado';
+  if(r.stage===first){r.stage=next;r.stageDate=now;}
+  const active=isCapt?CAPT_ACTIVE:ACTIVE_STAGES;
+  if(active.includes(r.stage)&&(!r.followUp||new Date(r.followUp)<new Date()))r.followUp=addDays(+S().followDays||3);
+  r.updatedAt=now;saveData();
+  const ed=isCapt?editingCapt:editing,dlg=isCapt?'#captDialog':'#clientDialog';
+  if(ed&&ed.id===id&&$(dlg).open){
+    ed.log.push({...entry});ed.stage=r.stage;ed.stageDate=r.stageDate;
+    if(isCapt){renderCaptLog();if($('#qStage').value===first)setCaptStage(next);}
+    else{renderLog();if($('#cStage').value===first)setStage(next);}
+    const fu=isCapt?'#qFollowUp':'#cFollowUp';
+    if(!$(fu).value||new Date($(fu).value)<new Date())$(fu).value=r.followUp;
   }
   setTimeout(render,300);
 }
@@ -247,29 +454,34 @@ function logContact(id,type){
 /* ---------- Visitas ---------- */
 let visitTab='next';
 const VISIT_LABEL={programada:'Programada',realizada:'Realizada',no_asistio:'No asistió',cancelada:'Cancelada'};
+const monthShort=new Intl.DateTimeFormat('es-BO',{month:'short'});
 function visitItem(v){
-  const c=clientById(v.clientId);
-  return `<div class="item" data-visit="${v.id}"><div class="avatar">🏠</div><div class="item-main"><strong>${esc(v.code)} · ${esc(c?c.name:'(cliente eliminado)')}</strong><small><span class="badge">${VISIT_LABEL[v.status]}</span>${esc(whenLabel(v.date))}${v.note?' · '+esc(v.note):''}</small></div>${c?`<div class="item-actions"><a class="round wa" href="${waLink(c)}" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a></div>`:''}</div>`;
+  const c=clientById(v.clientId),d=new Date(v.date),past=v.status==='programada'&&v.date<nowISO();
+  const badge=past?'<span class="badge late">¿Se realizó?</span>':`<span class="badge ${v.status==='realizada'?'done':v.status==='programada'?'':'off'}">${VISIT_LABEL[v.status]}</span>`;
+  return `<div class="item" data-visit="${v.id}"><div class="avatar visit"><b>${d.getDate()}</b>${esc(monthShort.format(d).replace('.',''))}</div><div class="item-main"><strong>${esc(c?c.name:'(cliente eliminado)')}</strong><span class="meta">${badge}<span class="badge">${esc(v.code)}</span></span><small>${esc(whenLabel(v.date))}${v.note?' · '+esc(v.note):''}</small></div>${c?contactButtons(c,'client',false):''}</div>`;
 }
 function renderVisits(){
-  const now=nowISO();
-  const list=data.visits.filter(v=>visitTab==='next'?(v.status==='programada'&&v.date>=now.slice(0,10)):!(v.status==='programada'&&v.date>=now.slice(0,10)));
+  const t0=todayStr(),isNext=v=>v.status==='programada'&&v.date>=t0;
+  const list=data.visits.filter(v=>visitTab==='next'?isNext(v):!isNext(v));
   list.sort((a,b)=>visitTab==='next'?a.date.localeCompare(b.date):b.date.localeCompare(a.date));
-  $('#visitList').innerHTML=list.map(visitItem).join('')||emptyMsg(visitTab==='next'?'No tienes visitas programadas.':'Aún no hay visitas anteriores.');
+  $('#visitList').innerHTML=list.map(visitItem).join('')||emptyMsg(visitTab==='next'?(data.clients.length?'No tienes visitas programadas.<br><button class="primary" data-new-visit>Agendar visita</button>':'Primero agrega un cliente.'):'Aún no hay visitas anteriores.');
 }
+const setVisitStatus=s=>setChip('#vStatusChips','#vStatus','s',s);
 function openVisit(id,clientId){
   if(!data.clients.length){toast('Primero agrega un cliente');return;}
   const v=id?data.visits.find(x=>x.id===id):null;
   $('#visitTitle').textContent=v?'Editar visita':'Nueva visita';
-  $('#vClient').innerHTML=[...data.clients].sort((a,b)=>a.name.localeCompare(b.name,'es')).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
-  $('#vId').value=v?.id||'';$('#vClient').value=v?.clientId||clientId||$('#vClient').value;
+  $('#vClient').innerHTML=(v||clientId?'':'<option value="">Elige un cliente…</option>')+[...data.clients].sort((a,b)=>a.name.localeCompare(b.name,'es')).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  $('#vId').value=v?.id||'';$('#vClient').value=v?.clientId||clientId||'';
   $('#vCode').value=v?.code||(clientId?clientById(clientId)?.properties.at(-1)?.code||'':'');
-  $('#vDate').value=v?.date||addDays(1,10);$('#vStatus').value=v?.status||'programada';$('#vNote').value=v?.note||'';
+  $('#vDate').value=v?.date||addDays(1,10);setVisitStatus(v?.status||'programada');$('#vNote').value=v?.note||'';
   $('#deleteVisit').hidden=!v;
   openDialog($('#visitDialog'));
 }
 function saveVisit(){
-  const code=normalizeCode($('#vCode').value);if(!code){toast('Código no válido (ej.: DOM-000123)');return false;}
+  if(!$('#vClient').value){toast('Elige el cliente');$('#vClient').focus();return false;}
+  const code=normalizeCode($('#vCode').value);if(!code){toast('Código no válido (ej.: 123 o DOM-000123)');$('#vCode').focus();return false;}
+  if(!$('#vDate').value){toast('Elige fecha y hora');$('#vDate').focus();return false;}
   const id=$('#vId').value||uid(),prev=data.visits.find(v=>v.id===id),now=nowISO();
   const v={id,clientId:$('#vClient').value,code,date:$('#vDate').value,status:$('#vStatus').value,note:$('#vNote').value.trim(),updatedAt:now};
   const c=clientById(v.clientId);
@@ -283,102 +495,305 @@ function saveVisit(){
   saveData();toast('Visita guardada');render();return true;
 }
 
-/* ---------- Estadísticas ---------- */
+/* ---------- Reporte semanal (KPI del líder) ---------- */
+// Colores de las tortas: paleta categórica validada para fondo oscuro (cada categoría siempre con el mismo color).
+const SERIES=['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'];
+const OTHER_COLOR='#6f8580';
+const VISIT_PIE=[['realizada','Realizadas'],['programada','Programadas'],['no_asistio','No asistió']];
+let reportTab='week',weekOffset=0;
+function weekBounds(off){
+  const s=new Date();s.setHours(0,0,0,0);s.setDate(s.getDate()-((s.getDay()+6)%7)+off*7); // lunes
+  const e=new Date(s);e.setDate(e.getDate()+7);const last=new Date(e);last.setDate(last.getDate()-1);
+  return {start:s,last,a:dateStr(s),b:dateStr(e)};
+}
+// Compara con fechas "AAAA-MM-DD": sirve tanto para fechas sin hora como con hora.
+const inRange=(d,a,b)=>!!d&&d>=a&&d<b;
+const closeDate=c=>c.closing?.date||c.stageDate;
+function weekStats(off){
+  const w=weekBounds(off),inW=d=>inRange(d,w.a,w.b);
+  const fresh=data.clients.filter(c=>inW(c.createdAt));
+  const visits=data.visits.filter(v=>inW(v.date)&&v.status!=='cancelada');
+  const done=visits.filter(v=>v.status==='realizada');
+  const closed=data.clients.filter(c=>c.stage==='cerrado'&&inW(closeDate(c)));
+  const capt=data.captations.filter(k=>inW(k.capturedAt));
+  const prospects=data.captations.filter(k=>inW(k.createdAt));
+  return {...w,fresh,visits,done,closed,capt,prospects};
+}
+function weekTitle(w){
+  const sameMonth=w.start.getMonth()===w.last.getMonth();
+  return `${sameMonth?w.start.getDate():dayMonth.format(w.start)} – ${dayMonth.format(w.last)} ${w.last.getFullYear()}`.replace(/\./g,'');
+}
+const weekSub=off=>off===0?'Esta semana (lunes a domingo)':off===-1?'Semana pasada':off<0?`Hace ${-off} semanas`:`Dentro de ${off} semana${off>1?'s':''}`;
+function deltaText(now,prev){const d=now-prev;return d>0?`▲ ${d} vs. semana anterior`:d<0?`▼ ${-d} vs. semana anterior`:'= que la semana anterior';}
+/* Porciones de una torta: [nombre, cantidad, color] en el orden fijo de su lista. */
+function pieSlices(counts,domain){
+  const out=[];let other=0;
+  domain.forEach(([k,l],i)=>{const n=counts[k]||0;if(!n)return;if(i<SERIES.length&&l!=='Otro')out.push([l,n,SERIES[i]]);else other+=n;});
+  Object.keys(counts).forEach(k=>{if(!domain.some(d=>d[0]===k))other+=counts[k];});
+  if(other)out.push(['Otros',other,OTHER_COLOR]);
+  return out;
+}
+const countBy=(list,f)=>list.reduce((m,x)=>{const k=f(x)||'';m[k]=(m[k]||0)+1;return m;},{});
+function pieHTML(slices,unit){
+  const total=slices.reduce((s,x)=>s+x[1],0);
+  if(!total)return '<p class="muted small">Sin datos esta semana.</p>';
+  const R=50,C=2*Math.PI*R,gap=slices.length>1?1.5:0;let acc=0;
+  const arcs=slices.map(([l,n,col])=>{const len=n/total*C;const seg=`<circle r="${R}" cx="66" cy="66" stroke="${col}" stroke-width="28" stroke-dasharray="${Math.max(len-gap,0.5)} ${C}" stroke-dashoffset="${-acc}" transform="rotate(-90 66 66)"><title>${esc(l)}: ${n} (${Math.round(n/total*100)}%)</title></circle>`;acc+=len;return seg;}).join('');
+  const legend=slices.map(([l,n,col])=>`<li><i style="background:${col}"></i><span>${esc(l)}</span><b>${n}</b><small>${Math.round(n/total*100)}%</small></li>`).join('');
+  return `<div class="pie"><svg viewBox="0 0 132 132" role="img" aria-label="${esc(slices.map(s=>s[0]+' '+s[1]).join(', '))}">${arcs}<text x="66" y="70">${total}</text><text class="sub" x="66" y="86">${esc(unit)}</text></svg><ul class="legend">${legend}</ul></div>`;
+}
+function weekPies(st){
+  return {
+    source:pieSlices(countBy(st.fresh,c=>c.source),SOURCES.map(s=>[s,s])),
+    visits:pieSlices(countBy(st.visits,v=>v.status),VISIT_PIE),
+    capt:pieSlices(countBy(st.capt,k=>k.type),TYPES),
+  };
+}
+function renderReports(){
+  $('#weekReport').hidden=reportTab!=='week';$('#generalReport').hidden=reportTab!=='general';
+  if(reportTab==='general')return renderStats();
+  const st=weekStats(weekOffset),pv=weekStats(weekOffset-1);
+  $('#weekLabel').textContent=weekTitle(st);$('#weekSub').textContent=weekSub(weekOffset);
+  $('#weekNext').disabled=weekOffset>=0;
+  $('#weekKpis').innerHTML=
+     kpi('🔑 Captaciones',st.capt.length,'','',`${st.prospects.length} prospecto${st.prospects.length===1?'':'s'} nuevo${st.prospects.length===1?'':'s'}<br>${deltaText(st.capt.length,pv.capt.length)}`)
+    +kpi('👥 Clientes nuevos',st.fresh.length,'','',deltaText(st.fresh.length,pv.fresh.length))
+    +kpi('📅 Visitas',st.visits.length,'','',`${st.done.length} realizada${st.done.length===1?'':'s'}<br>${deltaText(st.visits.length,pv.visits.length)}`)
+    +kpi('🤝 Cierres',st.closed.length,'','',deltaText(st.closed.length,pv.closed.length));
+  // Tendencia de 8 semanas: una mini gráfica por KPI, la semana elegida resaltada
+  const end=weekOffset>-8?0:weekOffset,offs=[...Array(8)].map((_,i)=>end-7+i);
+  const hist=offs.map(o=>({o,s:weekStats(o)}));
+  const series=[['Captaciones',s=>s.capt.length],['Clientes nuevos',s=>s.fresh.length],['Visitas',s=>s.visits.length],['Cierres',s=>s.closed.length]];
+  $('#weekTrend').innerHTML=series.map(([name,f])=>{const vals=hist.map(h=>f(h.s)),max=Math.max(1,...vals);
+    return `<div class="spark"><h4>${name}<b>${f(st)}</b></h4><div class="cols">${hist.map((h,i)=>`<button type="button" data-week="${h.o}" class="${h.o===weekOffset?'on':''}" aria-label="${esc(weekTitle(h.s))}: ${vals[i]} ${name.toLowerCase()}" title="${esc(weekTitle(h.s))}: ${vals[i]}"><i style="height:${vals[i]/max*100}%"></i></button>`).join('')}</div></div>`;}).join('');
+  const pies=weekPies(st);
+  $('#pieSource').innerHTML=pieHTML(pies.source,'clientes');
+  $('#pieVisits').innerHTML=pieHTML(pies.visits,'visitas');
+  $('#pieCapt').innerHTML=pieHTML(pies.capt,'captaciones');
+  $('#weekCaptList').innerHTML=st.capt.map(k=>captItem(k,esc([captText(k),'Captada '+fmtDay(k.capturedAt)].filter(Boolean).join(' · ')))).join('')||emptyMsg('Sin captaciones esta semana.');
+  $('#weekCloseList').innerHTML=st.closed.map(c=>clientItem(c,esc([c.closing?.code,c.closing?.amount&&money(c.closing.amount,c.closing.currency),fmtDay(closeDate(c))].filter(Boolean).join(' · ')))).join('')||emptyMsg('Sin cierres esta semana.');
+}
+function weekSummaryText(off){
+  const st=weekStats(off),name=(S().name||'').trim();
+  const list=(slices)=>slices.map(([l,n])=>`${l} ${n}`).join(', ');
+  const pies=weekPies(st);
+  let t=`📊 *Reporte semanal*${name?' — '+name:''}\nSemana del ${weekTitle(st).replace(' – ',' al ')}\n\n`;
+  t+=`🔑 Captaciones: *${st.capt.length}*\n👥 Clientes nuevos: *${st.fresh.length}*\n📅 Visitas: *${st.visits.length}* (${st.done.length} realizadas)\n🤝 Cierres: *${st.closed.length}*\n`;
+  if(pies.source.length)t+=`\nOrigen de clientes: ${list(pies.source)}`;
+  if(st.capt.length)t+=`\n\nCaptaciones:\n`+st.capt.map(k=>`• ${captText(k)||TYPE_FULL[k.type]}${k.code?' ('+k.code+')':''}${k.exclusive?' — exclusiva':''}`).join('\n');
+  if(st.closed.length)t+=`\n\nCierres:\n`+st.closed.map(c=>`• ${c.name}${c.closing?.code?' — '+c.closing.code:''}${c.closing?.amount?' — '+money(c.closing.amount,c.closing.currency):''}`).join('\n');
+  return t;
+}
+async function shareText(){
+  const text=weekSummaryText(weekOffset);
+  if(navigator.share){try{await navigator.share({text});return;}catch(e){if(e.name==='AbortError')return;}}
+  location.href='https://wa.me/?text='+encodeURIComponent(text);
+}
+/* Imagen del reporte (para mandar por WhatsApp): KPI + tortas */
+function drawReportImage(off){
+  const st=weekStats(off),pv=weekStats(off-1),pies=weekPies(st),W=1080,P=56;
+  const sections=[['Clientes nuevos por origen',pies.source,'clientes'],['Visitas por estado',pies.visits,'visitas'],['Captaciones por tipo',pies.capt,'captaciones']];
+  const secH=s=>Math.max(340,120+Math.max(1,s[1].length)*52);
+  const H=330+2*290+8+sections.reduce((h,s)=>h+secH(s)+28,0)+70;
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
+  const F=(w,s)=>`${w} ${s}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
+  const rr=(x,y,w,h,r,fill)=>{g.beginPath();g.roundRect(x,y,w,h,r);g.fillStyle=fill;g.fill();};
+  g.fillStyle='#0d1b19';g.fillRect(0,0,W,H);
+  g.fillStyle='#2bb3a5';g.font=F(800,34);g.fillText('REPORTE SEMANAL',P,96);
+  g.fillStyle='#e6f2ef';g.font=F(800,64);g.fillText(weekTitle(st),P,176);
+  g.fillStyle='#9fb7b1';g.font=F(600,34);g.fillText((S().name||'').trim()||'Mi CRM',P,232);
+  const tiles=[['Captaciones',st.capt.length,pv.capt.length],['Clientes nuevos',st.fresh.length,pv.fresh.length],['Visitas',st.visits.length,pv.visits.length,`${st.done.length} realizadas`],['Cierres',st.closed.length,pv.closed.length]];
+  const tw=(W-2*P-24)/2;
+  tiles.forEach(([l,n,p,extra],i)=>{const x=P+(i%2)*(tw+24),y=290+Math.floor(i/2)*290;
+    rr(x,y,tw,266,28,'#152825');
+    g.fillStyle='#9fb7b1';g.font=F(700,32);g.fillText(l,x+32,y+58);
+    g.fillStyle='#e6f2ef';g.font=F(800,104);g.fillText(String(n),x+32,y+166);
+    g.fillStyle='#9fb7b1';g.font=F(600,25);
+    if(extra){g.fillText(extra,x+32,y+208);g.fillText(deltaText(n,p).replace('semana anterior','sem. anterior'),x+32,y+242);}
+    else g.fillText(deltaText(n,p).replace('semana anterior','sem. anterior'),x+32,y+222);
+  });
+  let y=290+2*290+4;
+  sections.forEach(([title,slices,unit])=>{
+    const h=secH([title,slices]);rr(P,y,W-2*P,h,28,'#152825');
+    g.fillStyle='#e6f2ef';g.font=F(800,36);g.fillText(title,P+32,y+64);
+    const total=slices.reduce((s,x)=>s+x[1],0),cx=P+32+110,cy=y+90+(h-90)/2,R=110;
+    if(!total){g.fillStyle='#9fb7b1';g.font=F(600,30);g.fillText('Sin datos esta semana',P+32,y+130);}
+    else{
+      let a=-Math.PI/2;
+      slices.forEach(([l,n,col])=>{const da=n/total*2*Math.PI;g.beginPath();g.moveTo(cx,cy);g.arc(cx,cy,R,a,a+da);g.closePath();g.fillStyle=col;g.fill();
+        if(slices.length>1){g.strokeStyle='#152825';g.lineWidth=4;g.stroke();}a+=da;});
+      g.beginPath();g.arc(cx,cy,R*.6,0,2*Math.PI);g.fillStyle='#152825';g.fill();
+      g.fillStyle='#e6f2ef';g.font=F(800,48);g.textAlign='center';g.fillText(String(total),cx,cy+12);g.font=F(600,unit.length>9?16:19);g.fillStyle='#9fb7b1';g.fillText(unit,cx,cy+40);g.textAlign='left';
+      const lx=cx+R+56;let ly=cy-(slices.length*52)/2+30;
+      slices.forEach(([l,n,col])=>{rr(lx,ly-24,28,28,6,col);g.fillStyle='#e6f2ef';g.font=F(600,30);g.fillText(l,lx+44,ly);
+        g.font=F(800,30);g.textAlign='right';g.fillText(`${n}  ·  ${Math.round(n/total*100)}%`,W-P-32,ly);g.textAlign='left';ly+=52;});
+    }
+    y+=h+28;
+  });
+  g.fillStyle='#5f7a74';g.font=F(600,24);g.fillText('Generado con Mi CRM · '+fmtDay(todayStr()),P,H-40);
+  return cv;
+}
+async function shareImage(){
+  const cv=drawReportImage(weekOffset),name=`reporte-semana-${weekBounds(weekOffset).a}.png`;
+  const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+  const file=new File([blob],name,{type:'image/png'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'Reporte semanal'});return;}catch(e){if(e.name==='AbortError')return;}}
+  download(name,blob,'image/png');toast('Imagen descargada');
+}
+const csvCell=v=>{v=String(v??'');return /[";\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
+const toCsv=rows=>'﻿'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n');
+function csvWeeks(){
+  const rows=[['Semana','Desde','Hasta','Captaciones','Prospectos de captación nuevos','Clientes nuevos','Visitas','Visitas realizadas','Cierres']];
+  for(let o=-11;o<=0;o++){const s=weekStats(weekOffset+o);rows.push([weekTitle(s),s.a,dateStr(s.last),s.capt.length,s.prospects.length,s.fresh.length,s.visits.length,s.done.length,s.closed.length]);}
+  download(`kpi-semanales-${todayStr()}.csv`,toCsv(rows),'text/csv;charset=utf-8');
+}
+function csvWeekDetail(){
+  const s=weekStats(weekOffset),rows=[['KPI','Fecha','Nombre','Celular','Código','Categoría','Detalle']];
+  s.capt.forEach(k=>rows.push(['Captación',k.capturedAt,k.name,k.phone,k.code||'',TYPE_FULL[k.type]||k.type,[OP_CAPT[k.operation],k.zone,k.price&&money(k.price,k.currency),k.exclusive?'Exclusiva':''].filter(Boolean).join(' · ')]));
+  s.fresh.forEach(c=>rows.push(['Cliente nuevo',c.createdAt.slice(0,10),c.name,c.phone,c.properties.map(p=>p.code).join(' '),c.source||'Otro',wantText(c)]));
+  s.visits.forEach(v=>{const c=clientById(v.clientId);rows.push(['Visita',v.date.slice(0,10),c?.name||'',c?.phone||'',v.code,VISIT_LABEL[v.status],v.note||''])});
+  s.closed.forEach(c=>rows.push(['Cierre',closeDate(c)?.slice(0,10)||'',c.name,c.phone,c.closing?.code||'',OP_LABEL[c.operation]||'',c.closing?.amount?money(c.closing.amount,c.closing.currency):'']));
+  download(`detalle-semana-${s.a}.csv`,toCsv(rows),'text/csv;charset=utf-8');
+}
+
+/* ---------- Reporte general ---------- */
+let statsPeriod='month';
 function periodRange(p){
   const n=new Date(),y=n.getFullYear(),m=n.getMonth();
-  if(p==='month')return [localISO(new Date(y,m,1)),localISO(new Date(y,m+1,1))];
-  if(p==='prev')return [localISO(new Date(y,m-1,1)),localISO(new Date(y,m,1))];
-  if(p==='year')return [localISO(new Date(y,0,1)),localISO(new Date(y+1,0,1))];
+  if(p==='month')return [dateStr(new Date(y,m,1)),dateStr(new Date(y,m+1,1))];
+  if(p==='prev')return [dateStr(new Date(y,m-1,1)),dateStr(new Date(y,m,1))];
+  if(p==='year')return [dateStr(new Date(y,0,1)),dateStr(new Date(y+1,0,1))];
   return ['0000','9999'];
 }
-function bars(entries){const max=Math.max(1,...entries.map(e=>e[1]));return entries.map(([l,v])=>`<div class="bar"><span>${esc(l)}</span><div><i style="width:${v/max*100}%"></i></div><b>${v}</b></div>`).join('')||emptyMsg('Sin datos en este periodo.');}
+function bars(entries){const max=Math.max(1,...entries.map(e=>e[1]));return entries.map(([l,v])=>`<div class="bar"><span>${esc(l)}</span><div><i style="width:${v/max*100}%"></i></div><b>${v}</b></div>`).join('')||'<p class="muted small">Sin datos en este periodo.</p>';}
 function renderStats(){
-  const [a,b]=periodRange($('#statsPeriod').value),inP=d=>d&&d>=a&&d<b;
+  const [a,b]=periodRange(statsPeriod),inP=d=>inRange(d,a,b);
   const fresh=data.clients.filter(c=>inP(c.createdAt));
-  const closed=data.clients.filter(c=>c.stage==='cerrado'&&inP(c.closing?.date||c.stageDate));
+  const closed=data.clients.filter(c=>c.stage==='cerrado'&&inP(closeDate(c)));
   const lost=data.clients.filter(c=>c.stage==='perdido'&&inP(c.stageDate));
+  const capt=data.captations.filter(k=>inP(k.capturedAt));
+  const visits=data.visits.filter(v=>inP(v.date)&&v.status!=='cancelada');
   const comm=closed.reduce((s,c)=>s+commissionBs(c.closing),0);
   const rate=closed.length+lost.length?Math.round(closed.length/(closed.length+lost.length)*100)+'%':'—';
-  $('#statsKpis').innerHTML=kpi('Clientes nuevos',fresh.length)+kpi('Cierres',closed.length)+kpi('Comisión (Bs)',Math.round(comm).toLocaleString('es-BO'))+kpi('Tasa de cierre',rate);
+  $('#statsKpis').innerHTML=kpi('Captaciones',capt.length)+kpi('Clientes nuevos',fresh.length)+kpi('Visitas',visits.length)+kpi('Cierres',closed.length)+kpi('Comisión (Bs)',Math.round(comm).toLocaleString('es-BO'))+kpi('Tasa de cierre',rate);
   $('#funnel').innerHTML=bars(STAGES.map(([k,l])=>[l,data.clients.filter(c=>c.stage===k).length]));
-  const bySrc={};fresh.forEach(c=>{bySrc[c.source||'Otro']=(bySrc[c.source||'Otro']||0)+1;});
-  $('#bySource').innerHTML=bars(Object.entries(bySrc).sort((x,y)=>y[1]-x[1]));
+  $('#captFunnel').innerHTML=bars(CAPT_STAGES.map(([k,l])=>[l,data.captations.filter(x=>x.stage===k).length]));
   $('#closingsList').innerHTML=closed.sort((x,y)=>(y.closing?.date||'').localeCompare(x.closing?.date||'')).map(c=>clientItem(c,esc([c.closing?.code,c.closing?.amount&&money(c.closing.amount,c.closing.currency),commissionBs(c.closing)&&'Comisión Bs '+Math.round(commissionBs(c.closing)).toLocaleString('es-BO')].filter(Boolean).join(' · ')))).join('')||emptyMsg('Sin cierres en este periodo.');
   const lr={};lost.forEach(c=>{const r=c.lostReason||'Sin motivo';lr[r]=(lr[r]||0)+1;});
   $('#lostReasons').innerHTML=bars(Object.entries(lr).sort((x,y)=>y[1]-x[1]));
 }
 
-/* ---------- Ajustes, tema y respaldos ---------- */
+/* ---------- Ajustes y respaldos ---------- */
 function renderSettings(){
   const s=S();$('#setName').value=s.name||'';$('#setRate').value=s.rate;$('#setCommission').value=s.commission;$('#setFollowDays').value=s.followDays;$('#setGreeting').value=s.greeting||'';$('#setAutoLog').checked=!!s.autoLog;
-  const t=localStorage.getItem('crm_theme')||'auto';$$('#themeTabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   $('#appVersion').textContent='versión '+APP_VERSION;
 }
-function applyTheme(){const t=localStorage.getItem('crm_theme')||'auto';if(t==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.dataset.theme=t;}
-function download(name,content,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+function download(name,content,type){const a=document.createElement('a');a.href=URL.createObjectURL(content instanceof Blob?content:new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
 function exportCsv(){
   const cols=[['Nombre','name'],['Celular','phone'],['Celular 2','phone2'],['Etapa',c=>STAGE_LABEL[c.stage]],['Prioridad','priority'],['Origen','source'],['Etiquetas',c=>c.tags.join(', ')],['Operación','operation'],['Tipo','type'],['Zona','zone'],['Presupuesto',c=>c.budget||''],['Moneda','currency'],['Dormitorios','bedrooms'],['Forma de pago','payment'],['Próximo seguimiento','followUp'],['Propiedades',c=>c.properties.map(p=>p.code).join(' ')],['Notas','notes'],['Creado','createdAt']];
-  const cell=v=>{v=String(v??'');return /[";\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
   const rows=[cols.map(c=>c[0]),...data.clients.map(c=>cols.map(([,k])=>typeof k==='function'?k(c):c[k]))];
-  download(`clientes-${todayStr()}.csv`,'﻿'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv;charset=utf-8');
+  download(`clientes-${todayStr()}.csv`,toCsv(rows),'text/csv;charset=utf-8');
+}
+function exportCaptCsv(){
+  const cols=[['Propietario','name'],['Celular','phone'],['Celular 2','phone2'],['Etapa',k=>CAPT_LABEL[k.stage]],['Fecha de captación','capturedAt'],['Cómo la conseguí','source'],['Operación',k=>OP_CAPT[k.operation]],['Tipo',k=>TYPE_FULL[k.type]||k.type],['Zona','zone'],['Dirección','address'],['Precio',k=>k.price||''],['Moneda','currency'],['Código','code'],['Exclusiva',k=>k.exclusive?'Sí':'No'],['Comisión %','pct'],['Documentos',k=>CAPT_DOCS.filter(([d])=>k.docs[d]).map(d=>d[1]).join(', ')],['Próximo seguimiento','followUp'],['Motivo de pérdida','lostReason'],['Notas','notes'],['Creado','createdAt']];
+  const rows=[cols.map(c=>c[0]),...data.captations.map(k=>cols.map(([,f])=>typeof f==='function'?f(k):k[f]))];
+  download(`captaciones-${todayStr()}.csv`,toCsv(rows),'text/csv;charset=utf-8');
 }
 
 /* ---------- Eventos ---------- */
 function init(){
-  applyTheme();
-  fillSelect($('#filterStage'),STAGES,'Todas las etapas');fillSelect($('#cStage'),STAGES);
-  fillSelect($('#filterSource'),SOURCES.map(s=>[s,s]),'Todo origen');fillSelect($('#cSource'),SOURCES.map(s=>[s,s]));
+  try{localStorage.removeItem('crm_theme');}catch(e){}
+  fillSelect($('#filterSource'),SOURCES.map(s=>[s,s]),'Todo origen');fillSelect($('#cSource'),SOURCES.map(s=>[s,s]));fillSelect($('#qSource'),CAPT_SOURCES.map(s=>[s,s]));
+  $('#stageChips').innerHTML=STAGES.map(([k,l])=>`<button type="button" data-s="${k}">${l}</button>`).join('');
+  $('#qStageChips').innerHTML=CAPT_STAGES.map(([k,l])=>`<button type="button" data-s="${k}">${l}</button>`).join('');
   $$('.tabbar button').forEach(b=>b.onclick=()=>showView(b.dataset.view));
-  $('#fab').onclick=()=>openClient(null);
-  ['#clientSearch','#filterStage','#filterPriority','#filterSource','#sortClients'].forEach(s=>$(s).addEventListener('input',renderClients));
-  $('#statsPeriod').onchange=renderStats;
+  $('#settingsBtn').onclick=()=>showView(currentView==='settingsView'?'todayView':'settingsView');
+  $('#brandBtn').onclick=()=>showView('todayView');
+  $('#fab').onclick=()=>currentView==='visitsView'?openVisit(null):currentView==='captView'?openCapt(null):openClient(null);
+  ['#clientSearch','#filterSource','#sortClients'].forEach(s=>$(s).addEventListener('input',renderClients));
+  $('#captSearch').addEventListener('input',renderCapts);
+  $('#quickFilters').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;quickFilter=b.dataset.f;$('#clientSearch').value='';renderClients();});
+  $('#captFilters').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;captFilter=b.dataset.f;$('#captSearch').value='';renderCapts();});
+  $$('#reportTabs button').forEach(b=>b.onclick=()=>{reportTab=b.dataset.r;$$('#reportTabs button').forEach(x=>x.classList.toggle('on',x===b));renderReports();});
+  $$('#statsPeriod button').forEach(b=>b.onclick=()=>{statsPeriod=b.dataset.p;$$('#statsPeriod button').forEach(x=>x.classList.toggle('on',x===b));renderStats();});
+  $('#weekPrev').onclick=()=>{weekOffset--;renderReports();};
+  $('#weekNext').onclick=()=>{if(weekOffset<0){weekOffset++;renderReports();}};
+  $('#weekTrend').addEventListener('click',e=>{const b=e.target.closest('[data-week]');if(b){weekOffset=+b.dataset.week;renderReports();}});
+  $('#shareImage').onclick=shareImage;$('#shareText').onclick=shareText;$('#csvWeeks').onclick=csvWeeks;$('#csvWeekDetail').onclick=csvWeekDetail;
   $$('#visitTabs button').forEach(b=>b.onclick=()=>{visitTab=b.dataset.v;$$('#visitTabs button').forEach(x=>x.classList.toggle('on',x===b));renderVisits();});
-  $('#newVisitBtn').onclick=()=>openVisit(null);
 
-  // Clic en listas: abrir cliente/visita o registrar contacto
+  // Clics generales: contacto, abrir fichas, accesos de "Hoy"
   document.addEventListener('click',e=>{
     const contact=e.target.closest('[data-contact]');
-    if(contact){e.stopPropagation();logContact(contact.dataset.id,contact.dataset.contact);return;}
+    if(contact){e.stopPropagation();logContact(contact.dataset.id,contact.dataset.contact,contact.dataset.kind);return;}
     if(e.target.closest('a'))return;
-    const ci=e.target.closest('[data-client]');if(ci&&!ci.closest('dialog')){openClient(ci.dataset.client);return;}
-    const vi=e.target.closest('[data-visit]');if(vi){openVisit(vi.dataset.visit);return;}
+    if(e.target.closest('[data-new-client]')){openClient(null);return;}
+    if(e.target.closest('[data-new-capt]')){openCapt(null);return;}
+    if(e.target.closest('[data-new-visit]')){openVisit(null);return;}
+    const go=e.target.closest('[data-goto]');if(go){const t=document.getElementById(go.dataset.goto);if(t)t.scrollIntoView({behavior:'smooth',block:'start'});return;}
+    const it=e.target.closest('[data-client],[data-capt],[data-visit]');if(!it||it.closest('dialog'))return;
+    if(it.dataset.client)openClient(it.dataset.client);else if(it.dataset.capt)openCapt(it.dataset.capt);else openVisit(it.dataset.visit);
   });
   $$('[data-close]').forEach(b=>b.onclick=()=>closeDialog(b.closest('dialog')));
+  $$('dialog').forEach(d=>{
+    d.addEventListener('cancel',e=>{e.preventDefault();closeDialog(d);});
+    d.addEventListener('input',()=>{dirty=true;});
+  });
+  const nextOnEnter=(a,b)=>$(a).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();b?$(b).focus():e.target.blur();}});
 
   // Ficha de cliente
-  $('#clientForm').addEventListener('submit',e=>{e.preventDefault();if(saveClient())closeDialog($('#clientDialog'));});
-  $('#cStage').onchange=toggleStageBoxes;
-  $('#cPhone').addEventListener('input',()=>{checkDuplicate();renderContactBar();});
+  $('#clientForm').addEventListener('submit',e=>{e.preventDefault();if(saveClient())closeDialog($('#clientDialog'),true);});
+  bindChips('#stageChips','s',s=>{setStage(s);dirty=true;});
+  bindChips('#priorityChips','p',p=>{setPriority(p);dirty=true;});
+  bindChips('#logTypes','t',setLogType);
+  bindChips('#followQuick','d',d=>{$('#cFollowUp').value=quickDate(d);dirty=true;});
+  nextOnEnter('#cName','#cPhone');nextOnEnter('#cPhone');
+  $('#cPhone').addEventListener('input',()=>{dupWarning($('#dupWarning'),$('#cPhone').value,$('#cId').value,data.clients,'un cliente');renderContactBar();});
   ['#kAmount','#kPct','#kCurrency'].forEach(s=>$(s).addEventListener('input',calcCommission));
   $('#kCode').addEventListener('change',()=>{const c=normalizeCode($('#kCode').value);if(c)$('#kCode').value=c;});
   $('#addCode').onclick=addCode;
-  $('#codeInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addCode();}});
-  $('#codeNote').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addCode();}});
-  $('#codeList').addEventListener('click',e=>{const b=e.target.closest('[data-del-code]');if(b){editing.properties.splice(+b.dataset.delCode,1);renderCodes();}});
+  ['#codeInput','#codeNote'].forEach(s=>$(s).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addCode();}}));
+  $('#codeList').addEventListener('click',e=>{const b=e.target.closest('[data-del-code]');if(b){editing.properties.splice(+b.dataset.delCode,1);renderCodes();dirty=true;}});
   $('#addLog').onclick=addLog;
   $('#logNote').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addLog();}});
-  $('#logList').addEventListener('click',e=>{const b=e.target.closest('[data-del-log]');if(b&&confirm('¿Borrar esta interacción?')){editing.log=editing.log.filter(l=>l.id!==b.dataset.delLog);renderLog();}});
+  $('#logList').addEventListener('click',e=>{const b=e.target.closest('[data-del-log]');if(b&&confirm('¿Borrar esta interacción?')){editing.log=editing.log.filter(l=>l.id!==b.dataset.delLog);renderLog();dirty=true;}});
   $('#deleteClient').onclick=deleteClient;
+  $('#visitFromClient').onclick=()=>{if(!saveClient())return;const id=$('#cId').value;switchDialog($('#clientDialog'),()=>openVisit(null,id));};
+
+  // Ficha de captación
+  $('#captForm').addEventListener('submit',e=>{e.preventDefault();if(saveCapt())closeDialog($('#captDialog'),true);});
+  bindChips('#qStageChips','s',s=>{setCaptStage(s);dirty=true;});
+  bindChips('#qLogTypes','t',setCaptLogType);
+  bindChips('#qFollowQuick','d',d=>{$('#qFollowUp').value=quickDate(d);dirty=true;});
+  nextOnEnter('#qName','#qPhone');nextOnEnter('#qPhone');
+  $('#qPhone').addEventListener('input',()=>{dupWarning($('#qDupWarning'),$('#qPhone').value,$('#qId').value,data.captations,'una captación');renderCaptContactBar();});
+  $('#qCode').addEventListener('change',()=>{const c=normalizeCode($('#qCode').value);if(c)$('#qCode').value=c;});
+  $('#qDocs').addEventListener('change',updateDocsCount);
+  $('#qAddLog').onclick=addCaptLog;
+  $('#qLogNote').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addCaptLog();}});
+  $('#qLogList').addEventListener('click',e=>{const b=e.target.closest('[data-del-log]');if(b&&confirm('¿Borrar esta interacción?')){editingCapt.log=editingCapt.log.filter(l=>l.id!==b.dataset.delLog);renderCaptLog();dirty=true;}});
+  $('#qDelete').onclick=deleteCapt;
 
   // Visitas
-  $('#visitForm').addEventListener('submit',e=>{e.preventDefault();if(saveVisit())closeDialog($('#visitDialog'));});
+  $('#visitForm').addEventListener('submit',e=>{e.preventDefault();if(saveVisit())closeDialog($('#visitDialog'),true);});
+  bindChips('#vStatusChips','s',s=>{setVisitStatus(s);dirty=true;});
   $('#vCode').addEventListener('change',()=>{const c=normalizeCode($('#vCode').value);if(c)$('#vCode').value=c;});
-  $('#deleteVisit').onclick=()=>{if(!confirm('¿Eliminar esta visita?'))return;data.visits=data.visits.filter(v=>v.id!==$('#vId').value);saveData();closeDialog($('#visitDialog'));render();};
+  $('#vClient').addEventListener('change',()=>{if(!$('#vCode').value){const p=clientById($('#vClient').value)?.properties.at(-1);if(p)$('#vCode').value=p.code;}});
+  $('#deleteVisit').onclick=()=>{if(!confirm('¿Eliminar esta visita?'))return;data.visits=data.visits.filter(v=>v.id!==$('#vId').value);saveData();closeDialog($('#visitDialog'),true);render();toast('Visita eliminada');};
 
   // Ajustes
   $('#settingsForm').addEventListener('submit',e=>{e.preventDefault();Object.assign(data.settings,{name:$('#setName').value.trim(),rate:+$('#setRate').value||6.96,commission:+$('#setCommission').value||0,followDays:Math.max(1,+$('#setFollowDays').value||3),greeting:$('#setGreeting').value,autoLog:$('#setAutoLog').checked});saveData();toast('Ajustes guardados');});
-  $$('#themeTabs button').forEach(b=>b.onclick=()=>{try{localStorage.setItem('crm_theme',b.dataset.t);}catch(e){}applyTheme();renderSettings();});
   $('#exportJson').onclick=()=>download(`respaldo-crm-${todayStr()}.json`,JSON.stringify(data,null,1),'application/json');
-  $('#exportCsv').onclick=exportCsv;
+  $('#exportCsv').onclick=exportCsv;$('#exportCaptCsv').onclick=exportCaptCsv;
   $('#importJsonBtn').onclick=()=>$('#importJson').click();
   $('#importJson').onchange=async e=>{
     const f=e.target.files[0];e.target.value='';if(!f)return;
     try{const next=sanitize(JSON.parse(await f.text()));
-      if(!confirm(`El respaldo tiene ${next.clients.length} clientes y ${next.visits.length} visitas.\n¿Reemplazar los datos actuales?`))return;
+      if(!confirm(`El respaldo tiene ${next.clients.length} clientes, ${next.captations.length} captaciones y ${next.visits.length} visitas.\n¿Reemplazar los datos actuales?`))return;
       data=next;saveData();render();toast('Respaldo restaurado');}
     catch(err){alert('El archivo no es un respaldo válido.');}
   };
-  $('#wipeAll').onclick=()=>{if(prompt('Escribe BORRAR para eliminar todos los datos de este dispositivo')!=='BORRAR')return;data=emptyData();saveData();render();toast('Datos borrados');};
+  $('#wipeAll').onclick=()=>{if(prompt('Escribe BORRAR para eliminar todos los datos de este celular')!=='BORRAR')return;data=emptyData();saveData();render();toast('Datos borrados');};
 
   // Volver a calcular "atrasado/hoy" cada minuto
   setInterval(()=>{if(!$$('dialog[open]').length)render();},60000);
