@@ -1,6 +1,6 @@
 'use strict';
 /* Mi CRM de Clientes — datos en localStorage; sincronización opcional en firebase.js */
-const APP_VERSION='2.2';
+const APP_VERSION='2.3';
 const STORAGE_KEY='crm_clientes_v2';
 const STAGES=[['nuevo','Nuevo'],['contactado','Contactado'],['visita','Visita'],['negociando','Negociando'],['cerrado','Cerrado'],['perdido','Perdido']];
 const STAGE_LABEL=Object.fromEntries(STAGES);
@@ -133,7 +133,13 @@ const OP_LABEL={venta:'Compra',alquiler:'Alquiler',anticretico:'Anticrético'};
 const OP_CAPT={venta:'Venta',alquiler:'Alquiler',anticretico:'Anticrético'};
 const TYPE_LABEL={casa:'Casa',departamento:'Depto.',terreno:'Terreno',local:'Local',oficina:'Oficina',cuarto:'Cuarto'};
 function wantText(c){return [OP_LABEL[c.operation],TYPE_LABEL[c.type]||c.type,c.zone,c.budget&&money(c.budget,c.currency)].filter(Boolean).join(' · ');}
-function captText(k){return [TYPE_LABEL[k.type]||k.type,OP_CAPT[k.operation],k.zone,k.price&&money(k.price,k.currency)].filter(Boolean).join(' · ');}
+/* Captaciones antiguas: sus campos separados se muestran como texto de características. */
+function legacyFeatures(k){return [[TYPE_FULL[k.type]||k.type,OP_CAPT[k.operation]&&'en '+OP_CAPT[k.operation].toLowerCase()].filter(Boolean).join(' '),k.zone&&'zona '+k.zone,k.address,k.price&&money(k.price,k.currency)].filter(Boolean).join(', ');}
+const captFeatures=k=>typeof k.features==='string'?k.features:legacyFeatures(k);
+function captText(k){const t=captFeatures(k).split('\n').map(x=>x.trim()).find(Boolean)||'';return t.length>90?t.slice(0,88)+'…':t;}
+/* Tipo de inmueble deducido del texto, solo para el gráfico de reportes. */
+const TYPE_WORDS=[['departamento',/\b(departamento|depto|dpto)/],['terreno',/\b(terreno|lote)/],['local',/\blocal/],['oficina',/\boficina/],['cuarto',/\b(cuarto|habitaci[oó]n)/],['casa',/\bcasa/]];
+function captType(k){if(typeof k.features!=='string')return k.type;const t=k.features.toLowerCase(),m=TYPE_WORDS.find(([,re])=>re.test(t));return m?m[0]:'otro';}
 const contactButtons=(r,kind,label=true)=>`<div class="item-actions"><a class="round wa" href="${waLink(r)}" target="_blank" rel="noopener" data-contact="whatsapp" data-kind="${kind}" data-id="${r.id}" aria-label="WhatsApp a ${esc(r.name)}">${icon('chat')}</a>${label?`<a class="round" href="${telLink(r.phone)}" data-contact="llamada" data-kind="${kind}" data-id="${r.id}" aria-label="Llamar a ${esc(r.name)}">${icon('phone')}</a>`:''}</div>`;
 const dueBadge=fs=>fs==='late'?'<span class="badge late">Atrasado</span>':fs==='today'?'<span class="badge today">Hoy</span>':'';
 function clientItem(c,detail){
@@ -244,7 +250,7 @@ function captMatches(k,q){
   if(!q)return true;
   const code=normalizeCode(q);if(code&&k.code===code)return true;
   if(phoneMatch(q,k.phone,k.phone2))return true;
-  return textMatch([k.name,k.zone,k.address,k.notes,TYPE_FULL[k.type],k.source,k.code],q);
+  return textMatch([k.name,captFeatures(k),k.zone,k.address,k.notes,TYPE_FULL[k.type],k.source,k.code],q);
 }
 function renderCapts(){
   $('#captFilters').innerHTML=chipsHTML(CAPT_FILTERS,data.captations,captFilter);
@@ -381,14 +387,13 @@ function openCapt(id){
   editingCapt=k?JSON.parse(JSON.stringify(k)):{id:'',log:[],docs:{}};
   $('#qTitle').textContent=k?k.name:'Nueva captación';
   $('#qId').value=k?.id||'';$('#qName').value=k?.name||'';$('#qPhone').value=k?.phone||'';$('#qPhone2').value=k?.phone2||'';
-  $('#qSource').value=k?.source||CAPT_SOURCES[0];$('#qOperation').value=k?.operation||'venta';$('#qType').value=k?.type||'casa';
-  $('#qZone').value=k?.zone||'';$('#qAddress').value=k?.address||'';$('#qPrice').value=k?.price||'';$('#qCurrency').value=k?.currency||'USD';
+  $('#qSource').value=k?.source||CAPT_SOURCES[0];$('#qFeatures').value=k?captFeatures(k):'';
   $('#qCode').value=k?.code||'';$('#qExclusive').checked=!!k?.exclusive;$('#qPct').value=k?.pct??'';
   $('#qCapturedAt').value=k?.capturedAt||'';$('#qLostReason').value=k?.lostReason||'';
   setCaptStage(k?.stage||'prospecto');$('#qFollowUp').value=k?k.followUp||'':soonISO();
   $('#qDocs').innerHTML=CAPT_DOCS.map(([d,l])=>`<label><input type="checkbox" data-doc="${d}" ${editingCapt.docs[d]?'checked':''} /> ${l}</label>`).join('');updateDocsCount();
   $('#qNotes').value=k?.notes||'';$('#qLogNote').value='';setCaptLogType('llamada');$('#qDupWarning').hidden=true;
-  $('#captDialog details.more').open=!!(k&&(k.phone2||k.pct));
+  $('#captDialog details.more').open=!!(k&&(k.phone2||k.pct||k.code||k.exclusive));
   $('#qDelete').hidden=!k;
   renderCaptContactBar();renderCaptLog();
   openDialog($('#captDialog'));
@@ -411,8 +416,7 @@ function saveCapt(){
   if(rawCode&&!code){toast('Código no válido (ej.: 123 o DOM-000123)');$('#qCode').focus();return false;}
   const id=$('#qId').value||uid(),prev=captById(id),now=nowISO(),stage=$('#qStage').value;
   const docs={};$$('#qDocs input').forEach(i=>{if(i.checked)docs[i.dataset.doc]=true;});
-  const k={...editingCapt,id,name,phone,phone2:$('#qPhone2').value.trim(),source:$('#qSource').value,operation:$('#qOperation').value,type:$('#qType').value,
-    zone:$('#qZone').value.trim(),address:$('#qAddress').value.trim(),price:+$('#qPrice').value||0,currency:$('#qCurrency').value,code,
+  const k={...editingCapt,id,name,phone,phone2:$('#qPhone2').value.trim(),source:$('#qSource').value,features:$('#qFeatures').value.trim(),code,
     exclusive:$('#qExclusive').checked,pct:$('#qPct').value===''?'':+$('#qPct').value,stage,
     capturedAt:(stage==='captada'||stage==='cerrada')?($('#qCapturedAt').value||todayStr()):(prev?.capturedAt&&stage==='perdida'?prev.capturedAt:''),
     lostReason:stage==='perdida'?$('#qLostReason').value:'',followUp:$('#qFollowUp').value,docs,notes:$('#qNotes').value.trim(),
@@ -546,7 +550,7 @@ function weekPies(st){
   return {
     source:pieSlices(countBy(st.fresh,c=>c.source),SOURCES.map(s=>[s,s])),
     visits:pieSlices(countBy(st.visits,v=>v.status),VISIT_PIE),
-    capt:pieSlices(countBy(st.capt,k=>k.type),TYPES),
+    capt:pieSlices(countBy(st.capt,captType),TYPES),
   };
 }
 function renderReports(){
@@ -580,7 +584,7 @@ function weekSummaryText(off){
   let t=`📊 *Reporte semanal*${name?' — '+name:''}\nSemana del ${weekTitle(st).replace(' – ',' al ')}\n\n`;
   t+=`🔑 Captaciones: *${st.capt.length}*\n👥 Clientes nuevos: *${st.fresh.length}*\n📅 Visitas: *${st.visits.length}* (${st.done.length} realizadas)\n🤝 Cierres: *${st.closed.length}*\n`;
   if(pies.source.length)t+=`\nOrigen de clientes: ${list(pies.source)}`;
-  if(st.capt.length)t+=`\n\nCaptaciones:\n`+st.capt.map(k=>`• ${captText(k)||TYPE_FULL[k.type]}${k.code?' ('+k.code+')':''}${k.exclusive?' — exclusiva':''}`).join('\n');
+  if(st.capt.length)t+=`\n\nCaptaciones:\n`+st.capt.map(k=>`• ${captText(k)||'Inmueble'}${k.code?' ('+k.code+')':''}${k.exclusive?' — exclusiva':''}`).join('\n');
   if(st.closed.length)t+=`\n\nCierres:\n`+st.closed.map(c=>`• ${c.name}${c.closing?.code?' — '+c.closing.code:''}${c.closing?.amount?' — '+money(c.closing.amount,c.closing.currency):''}`).join('\n');
   return t;
 }
@@ -649,7 +653,7 @@ function csvWeeks(){
 }
 function csvWeekDetail(){
   const s=weekStats(weekOffset),rows=[['KPI','Fecha','Nombre','Celular','Código','Categoría','Detalle']];
-  s.capt.forEach(k=>rows.push(['Captación',k.capturedAt,k.name,k.phone,k.code||'',TYPE_FULL[k.type]||k.type,[OP_CAPT[k.operation],k.zone,k.price&&money(k.price,k.currency),k.exclusive?'Exclusiva':''].filter(Boolean).join(' · ')]));
+  s.capt.forEach(k=>rows.push(['Captación',k.capturedAt,k.name,k.phone,k.code||'',TYPE_FULL[captType(k)]||'',[captFeatures(k).replace(/\s*\n\s*/g,' · '),k.exclusive?'Exclusiva':''].filter(Boolean).join(' · ')]));
   s.fresh.forEach(c=>rows.push(['Cliente nuevo',c.createdAt.slice(0,10),c.name,c.phone,c.properties.map(p=>p.code).join(' '),c.source||'Otro',wantText(c)]));
   s.visits.forEach(v=>{const c=clientById(v.clientId);rows.push(['Visita',v.date.slice(0,10),c?.name||'',c?.phone||'',v.code,VISIT_LABEL[v.status],v.note||''])});
   s.closed.forEach(c=>rows.push(['Cierre',closeDate(c)?.slice(0,10)||'',c.name,c.phone,c.closing?.code||'',OP_LABEL[c.operation]||'',c.closing?.amount?money(c.closing.amount,c.closing.currency):'']));
@@ -695,7 +699,7 @@ function exportCsv(){
   download(`clientes-${todayStr()}.csv`,toCsv(rows),'text/csv;charset=utf-8');
 }
 function exportCaptCsv(){
-  const cols=[['Propietario','name'],['Celular','phone'],['Celular 2','phone2'],['Etapa',k=>CAPT_LABEL[k.stage]],['Fecha de captación','capturedAt'],['Cómo la conseguí','source'],['Operación',k=>OP_CAPT[k.operation]],['Tipo',k=>TYPE_FULL[k.type]||k.type],['Zona','zone'],['Dirección','address'],['Precio',k=>k.price||''],['Moneda','currency'],['Código','code'],['Exclusiva',k=>k.exclusive?'Sí':'No'],['Comisión %','pct'],['Documentos',k=>CAPT_DOCS.filter(([d])=>k.docs[d]).map(d=>d[1]).join(', ')],['Próximo seguimiento','followUp'],['Motivo de pérdida','lostReason'],['Notas','notes'],['Creado','createdAt']];
+  const cols=[['Propietario','name'],['Celular','phone'],['Celular 2','phone2'],['Etapa',k=>CAPT_LABEL[k.stage]],['Fecha de captación','capturedAt'],['Cómo la conseguí','source'],['Características',captFeatures],['Operación',k=>OP_CAPT[k.operation]],['Tipo',k=>TYPE_FULL[k.type]||k.type],['Zona','zone'],['Dirección','address'],['Precio',k=>k.price||''],['Moneda','currency'],['Código','code'],['Exclusiva',k=>k.exclusive?'Sí':'No'],['Comisión %','pct'],['Documentos',k=>CAPT_DOCS.filter(([d])=>k.docs[d]).map(d=>d[1]).join(', ')],['Próximo seguimiento','followUp'],['Motivo de pérdida','lostReason'],['Notas','notes'],['Creado','createdAt']];
   const rows=[cols.map(c=>c[0]),...data.captations.map(k=>cols.map(([,f])=>typeof f==='function'?f(k):k[f]))];
   download(`captaciones-${todayStr()}.csv`,toCsv(rows),'text/csv;charset=utf-8');
 }
