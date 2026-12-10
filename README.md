@@ -60,4 +60,4 @@ Ahorro de datos: al abrir la app se consulta un solo documento pequeño y se baj
 
 ## Al publicar cambios
 
-Cambia el número de `CACHE` en `service-worker.js` (por ejemplo `crm-clientes-v12`) para que los celulares reciban el aviso de versión nueva.
+Cambia el número de `CACHE` en `service-worker.js` (por ejemplo `crm-clientes-v13`) para que los celulares reciban el aviso de versión nueva.

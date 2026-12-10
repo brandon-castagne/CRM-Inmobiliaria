@@ -4,7 +4,7 @@
    - Al abrir la app se lee 1 documento pequeño (meta/sync); solo si hubo cambios
      en otro dispositivo se descargan los registros modificados desde la última vez.
    - Al guardar solo se suben los registros que cambiaron. */
-const firebaseConfig={apiKey:"PEGAR",authDomain:"PEGAR",projectId:"PEGAR",appId:"PEGAR"};
+const firebaseConfig={apiKey:"AIzaSyBD5-PlXIQOHH5cJwvpxe4V7inVKcjHWKc",authDomain:"crm-inmobiliaria-ad713.firebaseapp.com",projectId:"crm-inmobiliaria-ad713",appId:"1:55207324562:web:446ec0ff32d9ce60d46f4b"};
 (function(){
 if(firebaseConfig.apiKey==="PEGAR"){console.warn('Firebase sin configurar: solo modo local');return;}
 
