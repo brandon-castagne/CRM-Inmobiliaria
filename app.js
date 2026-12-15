@@ -140,12 +140,12 @@ function captText(k){const t=captFeatures(k).split('\n').map(x=>x.trim()).find(B
 /* Tipo de inmueble deducido del texto, solo para el gráfico de reportes. */
 const TYPE_WORDS=[['departamento',/\b(departamento|depto|dpto)/],['terreno',/\b(terreno|lote)/],['local',/\blocal/],['oficina',/\boficina/],['cuarto',/\b(cuarto|habitaci[oó]n)/],['casa',/\bcasa/]];
 function captType(k){if(typeof k.features!=='string')return k.type;const t=k.features.toLowerCase(),m=TYPE_WORDS.find(([,re])=>re.test(t));return m?m[0]:'otro';}
-const contactButtons=(r,kind,label=true)=>`<div class="item-actions"><a class="round wa" href="${waLink(r)}" target="_blank" rel="noopener" data-contact="whatsapp" data-kind="${kind}" data-id="${r.id}" aria-label="WhatsApp a ${esc(r.name)}">${icon('chat')}</a>${label?`<a class="round" href="${telLink(r.phone)}" data-contact="llamada" data-kind="${kind}" data-id="${r.id}" aria-label="Llamar a ${esc(r.name)}">${icon('phone')}</a>`:''}</div>`;
+const contactButtons=(r,kind,label=true)=>`<div class="item-actions"><a class="round wa" href="${waLink(r)}" target="_blank" rel="noopener" data-contact="whatsapp" data-kind="${kind}" data-id="${esc(r.id)}" aria-label="WhatsApp a ${esc(r.name)}">${icon('chat')}</a>${label?`<a class="round" href="${telLink(r.phone)}" data-contact="llamada" data-kind="${kind}" data-id="${esc(r.id)}" aria-label="Llamar a ${esc(r.name)}">${icon('phone')}</a>`:''}</div>`;
 const dueBadge=fs=>fs==='late'?'<span class="badge late">Atrasado</span>':fs==='today'?'<span class="badge today">Hoy</span>':'';
 function clientItem(c,detail){
   const badges=dueBadge(followState(c))+`<span class="badge">${esc(STAGE_LABEL[c.stage]||'')}</span>`;
   const text=detail??esc(wantText(c)||c.phone);
-  return `<div class="item" data-client="${c.id}">
+  return `<div class="item" data-client="${esc(c.id)}">
     <div class="avatar">${esc(initials(c.name))}<i class="p-${esc(c.priority||'tibia')}"></i></div>
     <div class="item-main"><strong>${esc(c.name)}</strong><span class="meta">${badges}</span>${text?`<small>${text}</small>`:''}</div>
     ${contactButtons(c,'client')}
@@ -154,7 +154,7 @@ function clientItem(c,detail){
 function captItem(k,detail){
   const badges=dueBadge(captFollowState(k))+`<span class="badge ${k.stage==='captada'||k.stage==='cerrada'?'done':k.stage==='perdida'?'off':''}">${esc(CAPT_LABEL[k.stage]||'')}</span>`+(k.code?`<span class="badge">${esc(k.code)}</span>`:'')+(k.exclusive?'<span class="badge">Exclusiva</span>':'');
   const text=detail??esc(captText(k)||k.phone);
-  return `<div class="item" data-capt="${k.id}">
+  return `<div class="item" data-capt="${esc(k.id)}">
     <div class="avatar capt">${icon('key')}</div>
     <div class="item-main"><strong>${esc(k.name)}</strong><span class="meta">${badges}</span>${text?`<small>${text}</small>`:''}</div>
     ${contactButtons(k,'capt')}
@@ -286,10 +286,10 @@ addEventListener('popstate',()=>{
 function soonISO(){const h=Math.min(new Date().getHours()+2,21);return addDays(0,h);}
 function quickDate(d){return d===''?'':d==='0'?soonISO():addDays(+d);}
 function logHTML(log){
-  return [...log].sort((a,b)=>b.date.localeCompare(a.date)).map(l=>`<div class="log ${l.type==='etapa'?'etapa':''}"><div><small>${LOG_ICON[l.type]||'•'} ${esc(dtf.format(new Date(l.date)))}</small><p>${esc(l.note)}</p></div><button type="button" data-del-log="${l.id}" aria-label="Borrar">${icon('x')}</button></div>`).join('')||'<p class="muted small">Sin interacciones todavía. Al tocar WhatsApp o Llamar se anotan solas.</p>';
+  return [...log].sort((a,b)=>b.date.localeCompare(a.date)).map(l=>`<div class="log ${l.type==='etapa'?'etapa':''}"><div><small>${LOG_ICON[l.type]||'•'} ${esc(dtf.format(new Date(l.date)))}</small><p>${esc(l.note)}</p></div><button type="button" data-del-log="${esc(l.id)}" aria-label="Borrar">${icon('x')}</button></div>`).join('')||'<p class="muted small">Sin interacciones todavía. Al tocar WhatsApp o Llamar se anotan solas.</p>';
 }
 function contactBarHTML(r,kind){
-  return r.phone&&r.id?`<a class="wa" href="${waLink(r)}" target="_blank" rel="noopener" data-contact="whatsapp" data-kind="${kind}" data-id="${r.id}">${icon('chat')} WhatsApp</a><a class="call" href="${telLink(r.phone)}" data-contact="llamada" data-kind="${kind}" data-id="${r.id}">${icon('phone')} Llamar</a>`:'';
+  return r.phone&&r.id?`<a class="wa" href="${waLink(r)}" target="_blank" rel="noopener" data-contact="whatsapp" data-kind="${kind}" data-id="${esc(r.id)}">${icon('chat')} WhatsApp</a><a class="call" href="${telLink(r.phone)}" data-contact="llamada" data-kind="${kind}" data-id="${esc(r.id)}">${icon('phone')} Llamar</a>`:'';
 }
 function dupWarning(el,phone,id,list,what){
   const dup=phone.replace(/\D/g,'').length>=7&&list.find(r=>r.id!==id&&(samePhone(r.phone,phone)||samePhone(r.phone2,phone)));
@@ -462,7 +462,7 @@ const monthShort=new Intl.DateTimeFormat('es-BO',{month:'short'});
 function visitItem(v){
   const c=clientById(v.clientId),d=new Date(v.date),past=v.status==='programada'&&v.date<nowISO();
   const badge=past?'<span class="badge late">¿Se realizó?</span>':`<span class="badge ${v.status==='realizada'?'done':v.status==='programada'?'':'off'}">${VISIT_LABEL[v.status]}</span>`;
-  return `<div class="item" data-visit="${v.id}"><div class="avatar visit"><b>${d.getDate()}</b>${esc(monthShort.format(d).replace('.',''))}</div><div class="item-main"><strong>${esc(c?c.name:'(cliente eliminado)')}</strong><span class="meta">${badge}<span class="badge">${esc(v.code)}</span></span><small>${esc(whenLabel(v.date))}${v.note?' · '+esc(v.note):''}</small></div>${c?contactButtons(c,'client',false):''}</div>`;
+  return `<div class="item" data-visit="${esc(v.id)}"><div class="avatar visit"><b>${d.getDate()}</b>${esc(monthShort.format(d).replace('.',''))}</div><div class="item-main"><strong>${esc(c?c.name:'(cliente eliminado)')}</strong><span class="meta">${badge}<span class="badge">${esc(v.code)}</span></span><small>${esc(whenLabel(v.date))}${v.note?' · '+esc(v.note):''}</small></div>${c?contactButtons(c,'client',false):''}</div>`;
 }
 function renderVisits(){
   const t0=todayStr(),isNext=v=>v.status==='programada'&&v.date>=t0;
@@ -475,7 +475,7 @@ function openVisit(id,clientId){
   if(!data.clients.length){toast('Primero agrega un cliente');return;}
   const v=id?data.visits.find(x=>x.id===id):null;
   $('#visitTitle').textContent=v?'Editar visita':'Nueva visita';
-  $('#vClient').innerHTML=(v||clientId?'':'<option value="">Elige un cliente…</option>')+[...data.clients].sort((a,b)=>a.name.localeCompare(b.name,'es')).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  $('#vClient').innerHTML=(v||clientId?'':'<option value="">Elige un cliente…</option>')+[...data.clients].sort((a,b)=>a.name.localeCompare(b.name,'es')).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   $('#vId').value=v?.id||'';$('#vClient').value=v?.clientId||clientId||'';
   $('#vCode').value=v?.code||(clientId?clientById(clientId)?.properties.at(-1)?.code||'':'');
   $('#vDate').value=v?.date||addDays(1,10);setVisitStatus(v?.status||'programada');$('#vNote').value=v?.note||'';
