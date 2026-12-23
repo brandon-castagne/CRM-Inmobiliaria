@@ -230,3 +230,8 @@ dialog.mini::backdrop{background:rgba(0,0,0,.6)}
 #guide{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.78rem;color:var(--muted);margin:8px 0 0}
 #syncBox .muted{margin:0 0 10px}
 .icon-btn:disabled{opacity:.35}
+.check-btn{border:2px solid var(--primary);background:transparent;color:transparent;font-weight:800}
+.check-btn.on{background:var(--primary);color:var(--on-primary)}
+.is-done strong{text-decoration:line-through;color:var(--muted)}
+#visitList .block{margin-bottom:18px}
+#newTaskBtn{margin-top:12px}

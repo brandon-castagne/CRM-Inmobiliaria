@@ -1,9 +1,9 @@
 'use strict';
 /* Guarda el CRM en la base de datos del artefacto (capacidad "db" de Claude).
-   Un documento por cliente, visita y captación, más config/settings.
+   Un documento por cliente, visita, captación y pendiente, más config/settings.
    Las mismas filas las puede leer y escribir Claude desde otro chat: por eso todo
    lo que llega se normaliza antes de mostrarse, y se guarda solo lo que cambió. */
-const COLS=['clients','visits','captations'];
+const COLS=['clients','visits','captations','tasks'];
 const SETTINGS_PATH='config/settings';
 // Texto igual para el mismo contenido, sin importar el orden de los campos.
 const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(n=>[n,x[n]])):x);
@@ -94,6 +94,12 @@ function normalizeRecord(col,id,r){
   if(col==='visits'){
     r.date=withTime(r.date);if(!r.date||!r.clientId)return null;
     r.code=normalizeCode(r.code)||str(r.code);r.status=VISIT_LABEL[r.status]?r.status:'programada';r.note=str(r.note);
+    return r;
+  }
+  if(col==='tasks'){
+    r.title=str(r.title).trim();if(!r.title)return null;
+    r.type=Object.hasOwn(TASK_TYPES,r.type)?r.type:'tarea';r.date=isoDate(r.date).length===10?r.date:withTime(r.date);
+    r.done=r.done===true;r.doneAt=withTime(r.doneAt);r.note=str(r.note);r.updatedAt=str(r.updatedAt);
     return r;
   }
   r.name=str(r.name).trim();if(!r.name)return null;

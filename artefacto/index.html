@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0d1b19" />
   <meta name="color-scheme" content="dark" />
   <title>Mi CRM de Clientes</title>
-  <meta name="claude:search" content="CRM personal para un asesor inmobiliario, pensado para el celular y en modo oscuro. Lleva clientes, captaciones con propietarios, visitas y seguimientos, y arma un reporte semanal de KPI con tortas. También pide a Claude mensajes de WhatsApp y el plan del día. Otros nombres: agenda de clientes, embudo de ventas, sales pipeline, real estate CRM." />
+  <meta name="claude:search" content="CRM personal para un asesor inmobiliario, pensado para el celular y en modo oscuro. Lleva clientes, captaciones con propietarios, agenda de pendientes, reuniones y visitas, y seguimientos, y arma un reporte semanal de KPI con tortas. También pide a Claude mensajes de WhatsApp y el plan del día. Otros nombres: agenda de clientes, embudo de ventas, sales pipeline, real estate CRM." />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -45,6 +45,7 @@
       <p id="hello" class="hello"></p>
       <button type="button" class="secondary full plan" id="planBtn" hidden>✨ Planear mi día con Claude</button>
       <div class="kpis" id="todayKpis"></div>
+      <button type="button" class="secondary full plan" id="newTaskBtn" data-new-task hidden>📌 Anotar un pendiente</button>
       <div id="todayBlocks"></div>
     </section>
 
@@ -73,8 +74,8 @@
 
     <!-- VISITAS -->
     <section id="visitsView" class="view">
-      <div class="segmented" id="visitTabs"><button data-v="next" class="on">Próximas</button><button data-v="past">Anteriores</button></div>
-      <div id="visitList" class="list"></div>
+      <div class="segmented" id="visitTabs"><button data-v="next" class="on">Por hacer</button><button data-v="past">Hecho</button></div>
+      <div id="visitList"></div>
     </section>
 
     <!-- REPORTES -->
@@ -144,6 +145,7 @@ Colecciones
 • clients/&lt;id&gt;: name, phone, phone2, source, priority (caliente, tibia, fria), stage (nuevo, contactado, visita, negociando, cerrado, perdido), stageDate, followUp, operation (venta = quiere comprar, alquiler, anticretico), type (casa, departamento, terreno, local, oficina, cuarto), budget, currency (USD o Bs), zone, bedrooms, payment, notes, tags [], properties [{code, note, date}], log [{id, type, date, note}], closing {date, code, amount, currency, pct}, createdAt, updatedAt.
 • captations/&lt;id&gt;: name (propietario), phone, phone2, source, stage (prospecto, contactado, visita, documentos, captada, cerrada, perdida), stageDate, features (texto con las características del inmueble), code, exclusive, pct, capturedAt (fecha en que se captó), followUp, docs, notes, log, createdAt, updatedAt.
 • visits/&lt;id&gt;: clientId, code, date, status (programada, realizada, no_asistio, cancelada), note, updatedAt.
+• tasks/&lt;id&gt; (mi agenda: pendientes y reuniones): title, type (tarea, reunion, llamada, tramite), date (2026-01-31, o 2026-01-31T15:30 si tiene hora, o vacío si no tiene fecha), note, done (true o false), doneAt, createdAt, updatedAt.
 • config/settings: mis ajustes.
 
 Reglas
@@ -154,8 +156,9 @@ Reglas
 • Para cambiar algo, lee primero el documento y usa update con su versión, solo en los campos que cambian. Para anotar en el historial, envía la lista log completa con la nota nueva al final. Actualiza updatedAt.
 • Si cambias stage, cambia también stageDate. Si una captación pasa a captada, pon capturedAt. Si un cliente pasa a cerrado, pídeme los datos de closing.
 • No borres nada sin preguntarme.
+• Las visitas a propiedades con un cliente van en visits; todo lo demás que me toque hacer va en tasks. Al terminar una, pon done en true y doneAt con la hora.
 
-Cuando pregunte qué tengo que hacer hoy: visitas programadas de hoy, seguimientos (followUp) atrasados y de hoy de clientes y captaciones activos, y clientes nuevos sin contactar, en orden de importancia.</pre></details></div>
+Cuando pregunte qué tengo que hacer hoy: pendientes y reuniones (tasks sin done) atrasados y de hoy, visitas programadas de hoy, seguimientos (followUp) atrasados y de hoy de clientes y captaciones activos, y clientes nuevos sin contactar, en orden de importancia.</pre></details></div>
         <p class="muted small">Tus datos se guardan en este artefacto. Mantenlo privado: no lo compartas con nadie.</p>
       </div>
       <div class="card">
@@ -178,7 +181,7 @@ Cuando pregunte qué tengo que hacer hoy: visitas programadas de hoy, seguimient
     <button data-view="todayView" class="on"><svg><use href="#i-today"/></svg>Hoy<b class="dot-count" id="todayCount" hidden></b></button>
     <button data-view="clientsView"><svg><use href="#i-users"/></svg>Clientes</button>
     <button data-view="captView"><svg><use href="#i-key"/></svg>Captación</button>
-    <button data-view="visitsView"><svg><use href="#i-cal"/></svg>Visitas</button>
+    <button data-view="visitsView"><svg><use href="#i-cal"/></svg>Agenda</button>
     <button data-view="statsView"><svg><use href="#i-chart"/></svg>Reportes</button>
   </nav>
 
@@ -354,6 +357,38 @@ Cuando pregunte qué tengo que hacer hoy: visitas programadas de hoy, seguimient
   </dialog>
 
   <!-- VISITA -->
+  <dialog id="taskDialog" class="sheet">
+    <form id="taskForm" method="dialog" novalidate>
+      <header class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg><use href="#i-x"/></svg></button>
+        <h2 id="taskTitle">Anotar en la agenda</h2>
+      </header>
+      <div class="sheet-body">
+        <input type="hidden" id="tId" />
+        <section class="group">
+          <label>¿Qué tienes que hacer?*<input id="tTitle" maxlength="200" autocomplete="off" placeholder="Ej.: Reunión con el equipo" /></label>
+          <div class="field"><span class="field-label">Tipo</span>
+            <input type="hidden" id="tType" />
+            <div class="seg-wrap" id="tTypeChips">
+              <button type="button" data-t="tarea">📌 Pendiente</button><button type="button" data-t="reunion">🤝 Reunión</button><button type="button" data-t="llamada">📞 Llamada</button><button type="button" data-t="tramite">📄 Trámite</button>
+            </div>
+          </div>
+          <div class="field"><span class="field-label">¿Cuándo?</span>
+            <div class="seg-wrap" id="tQuick"><button type="button" data-d="0">Hoy</button><button type="button" data-d="1">Mañana</button><button type="button" data-d="7">En 1 semana</button><button type="button" data-d="">Sin fecha</button></div>
+          </div>
+          <div class="grid2">
+            <label>Día<input id="tDate" type="date" /></label>
+            <label>Hora (opcional)<input id="tTime" type="time" /></label>
+          </div>
+          <label>Notas<textarea id="tNote" rows="3" maxlength="1000"></textarea></label>
+        </section>
+        <button type="button" class="secondary full" id="taskToVisit">🏠 Es una visita a una propiedad</button>
+        <button type="button" class="danger full" id="deleteTask" hidden>Eliminar pendiente</button>
+      </div>
+      <footer class="sheet-foot"><button type="submit" class="primary full big">Guardar</button></footer>
+    </form>
+  </dialog>
+
   <dialog id="visitDialog" class="sheet">
     <form id="visitForm" method="dialog" novalidate>
       <header class="sheet-head">

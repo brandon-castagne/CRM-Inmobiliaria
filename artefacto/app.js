@@ -1,6 +1,6 @@
 'use strict';
 /* Mi CRM dentro de Claude — los datos viven en la base del artefacto (ver nube.js) */
-const APP_VERSION='3.0 (Claude)';
+const APP_VERSION='3.1 (Claude)';
 const STAGES=[['nuevo','Nuevo'],['contactado','Contactado'],['visita','Visita'],['negociando','Negociando'],['cerrado','Cerrado'],['perdido','Perdido']];
 const STAGE_LABEL=Object.fromEntries(STAGES);
 const ACTIVE_STAGES=['nuevo','contactado','visita','negociando'];
@@ -13,6 +13,7 @@ const CAPT_SOURCES=['Letrero','Referido','Puerta a puerta','Marketplace','Facebo
 const CAPT_DOCS=[['folio','Folio real'],['testimonio','Testimonio'],['plano','Plano aprobado'],['impuestos','Impuestos al día'],['ci','CI del propietario'],['catastro','Catastro']];
 const TYPES=[['casa','Casa'],['departamento','Departamento'],['terreno','Terreno'],['local','Local comercial'],['oficina','Oficina'],['cuarto','Cuarto']];
 const TYPE_FULL=Object.fromEntries(TYPES);
+const TASK_TYPES={tarea:['📌','Pendiente'],reunion:['🤝','Reunión'],llamada:['📞','Llamada'],tramite:['📄','Trámite']};
 const LOG_ICON={whatsapp:'💬',llamada:'📞',visita:'🏠',reunion:'🤝',nota:'📝',etapa:'➡️'};
 const PRIORITY_ORDER={caliente:0,tibia:1,fria:2};
 const DEFAULT_SETTINGS={name:'',rate:6.96,commission:3,followDays:3,greeting:'Hola {nombre}, ',autoLog:true};
@@ -35,7 +36,7 @@ function normalizeCode(raw){
 }
 
 /* ---------- Datos ---------- */
-function emptyData(){return {settings:{...DEFAULT_SETTINGS},clients:[],visits:[],captations:[]};}
+function emptyData(){return {settings:{...DEFAULT_SETTINGS},clients:[],visits:[],captations:[],tasks:[]};}
 function sanitize(d){
   const out=emptyData();
   if(!d||typeof d!=='object')return out;
@@ -100,8 +101,8 @@ function setChip(groupSel,inputSel,attr,value){$(inputSel).value=value;$$(groupS
 function bindChips(groupSel,attr,fn){$(groupSel).addEventListener('click',e=>{const b=e.target.closest(`[data-${attr}]`);if(b)fn(b.dataset[attr]);});}
 
 /* ---------- Navegación ---------- */
-const VIEW_TITLE={todayView:'Hoy',clientsView:'Clientes',captView:'Captaciones',visitsView:'Visitas',statsView:'Reportes',settingsView:'Ajustes'};
-const FAB_LABEL={todayView:'Nuevo cliente',clientsView:'Nuevo cliente',captView:'Nueva captación',visitsView:'Nueva visita'};
+const VIEW_TITLE={todayView:'Hoy',clientsView:'Clientes',captView:'Captaciones',visitsView:'Agenda',statsView:'Reportes',settingsView:'Ajustes'};
+const FAB_LABEL={todayView:'Nuevo cliente',clientsView:'Nuevo cliente',captView:'Nueva captación',visitsView:'Anotar en la agenda'};
 let currentView='todayView';
 function showView(id){
   currentView=id;
@@ -169,33 +170,37 @@ function todayData(){
   const visits=data.visits.filter(v=>v.status==='programada'&&v.date>=today0&&v.date<=week).sort((a,b)=>a.date.localeCompare(b.date));
   const capts=data.captations.filter(k=>['late','today'].includes(captFollowState(k))).sort((a,b)=>a.followUp.localeCompare(b.followUp));
   const captLate=capts.filter(k=>captFollowState(k)==='late').length;
-  return {active,late,today,fresh,visits,capts,captLate};
+  const tasks=data.tasks.filter(t=>!t.done&&t.date&&t.date.slice(0,10)<=today0).sort((a,b)=>a.date.localeCompare(b.date));
+  const taskLate=tasks.filter(isTaskLate).length;
+  return {active,late,today,fresh,visits,capts,captLate,tasks,taskLate};
 }
 function updateTabBadge(){
-  const {late,today,capts}=todayData(),n=late.length+today.length+capts.length,b=$('#todayCount');
+  const {late,today,capts,tasks}=todayData(),n=late.length+today.length+capts.length+tasks.length,b=$('#todayCount');
   b.hidden=!n;b.textContent=n>99?'99+':n;
 }
 function renderToday(){
   const h=new Date().getHours(),name=(S().name||'').trim().split(/\s+/)[0];
   const hi=h<12?'Buenos días':h<19?'Buenas tardes':'Buenas noches';
   $('#hello').innerHTML=`${hi}${name?', '+esc(name):''}<small>${esc(new Intl.DateTimeFormat('es-BO',{weekday:'long',day:'numeric',month:'long'}).format(new Date()).replace(/^./,m=>m.toUpperCase()))}</small>`;
-  $('#planBtn').hidden=!sampler||!Nube.ready||!(data.clients.length||data.captations.length);
+  $('#newTaskBtn').hidden=!Nube.ready||!(data.clients.length||data.captations.length||data.tasks.length);
+  $('#planBtn').hidden=!sampler||!Nube.ready||!(data.clients.length||data.captations.length||data.tasks.length);
   if(!Nube.ready){$('#todayKpis').hidden=true;$('#todayBlocks').innerHTML=emptyMsg(esc(loadMsg));return;}
-  if(!data.clients.length&&!data.captations.length){
+  if(!data.clients.length&&!data.captations.length&&!data.tasks.length){
     $('#todayKpis').hidden=true;
-    $('#todayBlocks').innerHTML=`<div class="card welcome"><div class="big-emoji">🏡</div><h2>Empecemos</h2><p>Agrega a tu primer cliente o tu primera captación: solo necesitas nombre y celular.</p><div class="stack"><button class="primary big full" data-new-client>Agregar cliente</button><button class="secondary full" data-new-capt>Agregar captación</button><button class="secondary full" data-import>Traer mi respaldo de la otra app</button></div></div>`;
+    $('#todayBlocks').innerHTML=`<div class="card welcome"><div class="big-emoji">🏡</div><h2>Empecemos</h2><p>Agrega a tu primer cliente o tu primera captación: solo necesitas nombre y celular.</p><div class="stack"><button class="primary big full" data-new-client>Agregar cliente</button><button class="secondary full" data-new-capt>Agregar captación</button><button class="secondary full" data-new-task>Anotar un pendiente</button><button class="secondary full" data-import>Traer mi respaldo de la otra app</button></div></div>`;
     return;
   }
-  const {late,today,fresh,visits,capts,captLate}=todayData();
-  const nLate=late.length+captLate,nToday=today.length+capts.length-captLate;
+  const {late,today,fresh,visits,capts,captLate,tasks,taskLate}=todayData();
+  const nLate=late.length+captLate+taskLate,nToday=today.length+capts.length-captLate+tasks.length-taskLate;
   $('#todayKpis').hidden=false;
-  $('#todayKpis').innerHTML=kpi('Atrasados',nLate,nLate?'alert':'',late.length?'b-late':'b-capt')+kpi('Para hoy',nToday,'',today.length?'b-today':'b-capt')+kpi('Visitas 7 días',visits.length,'','b-visits');
-  const html=block('b-late','Clientes atrasados',late.map(c=>clientItem(c,withWhen(c,wantText(c)))),'alert')
+  $('#todayKpis').innerHTML=kpi('Atrasados',nLate,nLate?'alert':'',taskLate?'b-tasks':late.length?'b-late':'b-capt')+kpi('Para hoy',nToday,'',tasks.length>taskLate?'b-tasks':today.length?'b-today':'b-capt')+kpi('Visitas 7 días',visits.length,'','b-visits');
+  const html=block('b-tasks','Mis pendientes',tasks.map(t=>taskItem(t,true)),taskLate?'alert':'')
+    +block('b-late','Clientes atrasados',late.map(c=>clientItem(c,withWhen(c,wantText(c)))),'alert')
     +block('b-today','Clientes para hoy',today.map(c=>clientItem(c,withWhen(c,wantText(c)))))
     +block('b-capt','Captaciones para seguir',capts.map(k=>captItem(k,withWhen(k,captText(k)))),captLate?'alert':'')
     +block('b-visits','Visitas próximas',visits.map(visitItem))
     +block('b-new','Nuevos sin contactar',fresh.slice(0,10).map(c=>clientItem(c)));
-  $('#todayBlocks').innerHTML=(nLate||nToday?'':`<div class="allclear"><span>✅</span><div>¡Estás al día! No tienes seguimientos pendientes para hoy.</div></div>`)+html;
+  $('#todayBlocks').innerHTML=(nLate||nToday?'':`<div class="allclear"><span>✅</span><div>¡Estás al día! No tienes nada pendiente para hoy.</div></div>`)+html;
 }
 
 /* ---------- Clientes ---------- */
@@ -469,11 +474,53 @@ function visitItem(v){
   const badge=past?'<span class="badge late">¿Se realizó?</span>':`<span class="badge ${v.status==='realizada'?'done':v.status==='programada'?'':'off'}">${VISIT_LABEL[v.status]}</span>`;
   return `<div class="item" data-visit="${v.id}"><div class="avatar visit"><b>${d.getDate()}</b>${esc(monthShort.format(d).replace('.',''))}</div><div class="item-main"><strong>${esc(c?c.name:'(cliente eliminado)')}</strong><span class="meta">${badge}<span class="badge">${esc(v.code)}</span></span><small>${esc(whenLabel(v.date))}${v.note?' · '+esc(v.note):''}</small></div>${c?contactButtons(c,'client',false):''}</div>`;
 }
+const isTaskLate=t=>!t.done&&!!t.date&&(t.date.length===10?t.date<todayStr():t.date<nowISO());
+/* "2026-01-31" se lee como hora local, no UTC. */
+const dayOf=iso=>new Date(iso.slice(0,10)+'T12:00');
+const dayFmt=new Intl.DateTimeFormat('es-BO',{weekday:'long',day:'numeric',month:'long'});
+function dayLabel(day){
+  const t0=todayStr();if(day===t0)return 'Hoy';if(day===addDays(1).slice(0,10))return 'Mañana';if(day===addDays(-1).slice(0,10))return 'Ayer';
+  return dayFmt.format(dayOf(day)).replace(/^./,m=>m.toUpperCase());
+}
+function taskItem(t,withDay){
+  const [emoji,label]=TASK_TYPES[t.type],day=t.date.slice(0,10),hour=t.date.length>10?tf.format(new Date(t.date)):'';
+  const when=[(withDay||isTaskLate(t))&&day&&dayLabel(day),hour].filter(Boolean).join(', ');
+  return `<div class="item${t.done?' is-done':''}" data-task="${esc(t.id)}"><div class="avatar" aria-hidden="true">${emoji}</div><div class="item-main"><strong>${esc(t.title)}</strong><span class="meta">${isTaskLate(t)?'<span class="badge late">Atrasado</span>':''}<span class="badge">${label}</span></span>${when||t.note?`<small>${esc([when,t.note].filter(Boolean).join(' · '))}</small>`:''}</div><div class="item-actions"><button type="button" class="round check-btn${t.done?' on':''}" data-task-done="${esc(t.id)}" aria-pressed="${t.done}" aria-label="${t.done?'Volver a pendiente':'Marcar como hecho'}: ${esc(t.title)}">✓</button></div></div>`;
+}
 function renderVisits(){
-  const t0=todayStr(),isNext=v=>v.status==='programada'&&v.date>=t0;
-  const list=data.visits.filter(v=>visitTab==='next'?isNext(v):!isNext(v));
-  list.sort((a,b)=>visitTab==='next'?a.date.localeCompare(b.date):b.date.localeCompare(a.date));
-  $('#visitList').innerHTML=list.map(visitItem).join('')||emptyMsg(visitTab==='next'?(data.clients.length?'No tienes visitas programadas.<br><button class="primary" data-new-visit>Agendar visita</button>':'Primero agrega un cliente.'):'Aún no hay visitas anteriores.');
+  const t0=todayStr(),next=visitTab==='next',rows=[];
+  data.visits.forEach(v=>{if((v.status==='programada')===next)rows.push({date:v.date,html:()=>visitItem(v)});});
+  data.tasks.forEach(t=>{if(!t.done===next)rows.push({date:next?t.date:t.doneAt||t.date||t.updatedAt,html:()=>taskItem(t)});});
+  rows.sort((a,b)=>next?(a.date||'9').localeCompare(b.date||'9'):b.date.localeCompare(a.date));
+  const groups=new Map();
+  (next?rows:rows.slice(0,200)).forEach(r=>{const d=r.date.slice(0,10),k=!d?'Sin fecha':next&&d<t0?'Atrasado':dayLabel(d);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r.html());});
+  $('#visitList').innerHTML=[...groups].map(([k,h])=>`<section class="block${k==='Atrasado'?' alert':''}"><h2>${esc(k)}</h2><div class="list">${h.join('')}</div></section>`).join('')
+    ||emptyMsg(next?'Tu agenda está libre.<br><button class="primary" data-new-task>Anotar algo</button>':'Aquí aparece lo que vayas terminando.');
+}
+
+/* ---------- Pendientes y reuniones ---------- */
+const setTaskType=t=>setChip('#tTypeChips','#tType','t',t);
+function openTask(id){
+  const t=id?data.tasks.find(x=>x.id===id):null;if(id&&!t)return;
+  $('#taskTitle').textContent=t?'Editar pendiente':'Anotar en la agenda';
+  $('#tId').value=t?.id||'';$('#tTitle').value=t?.title||'';setTaskType(t?.type||'tarea');
+  $('#tDate').value=t?t.date.slice(0,10):todayStr();$('#tTime').value=t?t.date.slice(11,16):'';$('#tNote').value=t?.note||'';
+  $('#deleteTask').hidden=!t;$('#taskToVisit').hidden=!!t||!data.clients.length;
+  openDialog($('#taskDialog'));if(!t)$('#tTitle').focus();
+}
+function saveTask(){
+  const title=$('#tTitle').value.trim();if(!title){toast('Escribe qué tienes que hacer');$('#tTitle').focus();return false;}
+  const day=$('#tDate').value,time=$('#tTime').value,now=nowISO();
+  if(time&&!day){toast('Elige también el día');$('#tDate').focus();return false;}
+  const id=$('#tId').value||uid(),prev=data.tasks.find(t=>t.id===id);
+  const t={id,title,type:$('#tType').value,date:day?day+(time?'T'+time:''):'',note:$('#tNote').value.trim(),updatedAt:now};
+  if(prev)Object.assign(prev,t);else data.tasks.push({...t,done:false,doneAt:'',createdAt:now});
+  saveData();toast('Anotado');render();return true;
+}
+function toggleTask(id){
+  const t=data.tasks.find(x=>x.id===id);if(!t)return;
+  t.done=!t.done;t.updatedAt=nowISO();t.doneAt=t.done?t.updatedAt:'';
+  saveData();render();toast(t.done?'¡Hecho!':'Vuelve a estar pendiente');
 }
 const setVisitStatus=s=>setChip('#vStatusChips','#vStatus','s',s);
 function openVisit(id,clientId){
@@ -717,7 +764,7 @@ function init(){
   $$('.tabbar button').forEach(b=>b.onclick=()=>showView(b.dataset.view));
   $('#settingsBtn').onclick=()=>showView(currentView==='settingsView'?'todayView':'settingsView');
   $('#brandBtn').onclick=()=>showView('todayView');
-  $('#fab').onclick=()=>currentView==='visitsView'?openVisit(null):currentView==='captView'?openCapt(null):openClient(null);
+  $('#fab').onclick=()=>currentView==='visitsView'?openTask(null):currentView==='captView'?openCapt(null):openClient(null);
   ['#clientSearch','#filterSource','#sortClients'].forEach(s=>$(s).addEventListener('input',renderClients));
   $('#captSearch').addEventListener('input',renderCapts);
   $('#quickFilters').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;quickFilter=b.dataset.f;$('#clientSearch').value='';renderClients();});
@@ -740,10 +787,11 @@ function init(){
     if(e.target.closest('[data-import]')){$('#importJson').click();return;}
     if(e.target.closest('[data-new-client]')){openClient(null);return;}
     if(e.target.closest('[data-new-capt]')){openCapt(null);return;}
-    if(e.target.closest('[data-new-visit]')){openVisit(null);return;}
+    if(e.target.closest('[data-new-task]')){openTask(null);return;}
+    const td=e.target.closest('[data-task-done]');if(td){toggleTask(td.dataset.taskDone);return;}
     const go=e.target.closest('[data-goto]');if(go){const t=document.getElementById(go.dataset.goto);if(t)t.scrollIntoView({behavior:'smooth',block:'start'});return;}
-    const it=e.target.closest('[data-client],[data-capt],[data-visit]');if(!it||it.closest('dialog'))return;
-    if(it.dataset.client)openClient(it.dataset.client);else if(it.dataset.capt)openCapt(it.dataset.capt);else openVisit(it.dataset.visit);
+    const it=e.target.closest('[data-client],[data-capt],[data-visit],[data-task]');if(!it||it.closest('dialog'))return;
+    if(it.dataset.client)openClient(it.dataset.client);else if(it.dataset.capt)openCapt(it.dataset.capt);else if(it.dataset.task)openTask(it.dataset.task);else openVisit(it.dataset.visit);
   });
   $$('[data-close]').forEach(b=>b.onclick=()=>closeDialog(b.closest('dialog')));
   $$('dialog.sheet').forEach(d=>{
@@ -787,6 +835,11 @@ function init(){
   $('#qDelete').onclick=deleteCapt;
 
   // Visitas
+  $('#taskForm').addEventListener('submit',e=>{e.preventDefault();if(saveTask())closeDialog($('#taskDialog'),true);});
+  bindChips('#tTypeChips','t',t=>{setTaskType(t);dirty=true;});
+  bindChips('#tQuick','d',d=>{$('#tDate').value=d===''?'':addDays(+d).slice(0,10);if(d==='')$('#tTime').value='';dirty=true;});
+  $('#taskToVisit').onclick=()=>switchDialog($('#taskDialog'),()=>openVisit(null));
+  $('#deleteTask').onclick=async()=>{if(!(await ask('¿Eliminar este pendiente?',{ok:'Eliminar',danger:true})))return;data.tasks=data.tasks.filter(t=>t.id!==$('#tId').value);saveData();closeDialog($('#taskDialog'),true);toast('Pendiente eliminado');};
   $('#visitForm').addEventListener('submit',e=>{e.preventDefault();if(saveVisit())closeDialog($('#visitDialog'),true);});
   bindChips('#vStatusChips','s',s=>{setVisitStatus(s);dirty=true;});
   $('#vCode').addEventListener('change',()=>{const c=normalizeCode($('#vCode').value);if(c)$('#vCode').value=c;});
@@ -819,12 +872,12 @@ function init(){
     catch(err){toast('Ese archivo no es un respaldo del CRM');return;}
     // Los que tienen el mismo id se actualizan; los demás de aquí se quedan.
     const inc={};COLS.forEach(c=>{inc[c]=(Array.isArray(next[c])?next[c]:[]).filter(r=>r&&/^[\w.~:@+-]{1,190}$/.test(r.id)).map(r=>normalizeRecord(c,r.id,clone(r))).filter(Boolean);});
-    if(!(await ask(`El respaldo tiene ${inc.clients.length} clientes, ${inc.captations.length} captaciones y ${inc.visits.length} visitas.\nSe agregan a lo que ya tienes aquí; si alguno se repite, queda el del respaldo.`,{ok:'Traer datos'})))return;
+    if(!(await ask(`El respaldo tiene ${inc.clients.length} clientes, ${inc.captations.length} captaciones, ${inc.visits.length} visitas y ${inc.tasks.length} pendientes.\nSe agregan a lo que ya tienes aquí; si alguno se repite, queda el del respaldo.`,{ok:'Traer datos'})))return;
     COLS.forEach(c=>{const m=new Map(data[c].map(r=>[r.id,r]));inc[c].forEach(r=>m.set(r.id,r));data[c]=[...m.values()];});
     if(next.settings&&typeof next.settings==='object')data.settings={...data.settings,...next.settings};
     saveData();render();toast('Guardando tu respaldo…');
   };
-  $('#wipeAll').onclick=async()=>{if(!(await ask('Se borran todos tus clientes, captaciones y visitas, también para Claude.\nEscribe BORRAR para confirmar.',{ok:'Borrar todo',danger:true,word:'BORRAR'})))return;const st=data.settings;data=emptyData();data.settings=st;saveData();render();toast('Datos borrados');};
+  $('#wipeAll').onclick=async()=>{if(!(await ask('Se borran todos tus clientes, captaciones, visitas y pendientes, también para Claude.\nEscribe BORRAR para confirmar.',{ok:'Borrar todo',danger:true,word:'BORRAR'})))return;const st=data.settings;data=emptyData();data.settings=st;saveData();render();toast('Datos borrados');};
 
   // Volver a calcular "atrasado/hoy" cada minuto
   setInterval(()=>{if(!$$('dialog[open]').length)render();},60000);
@@ -871,6 +924,7 @@ function restoreDraft(d){
   if(d.dialog==='clientDialog'){openClient(f.get('cId')||null);editing=d.editing||editing;}
   else if(d.dialog==='captDialog'){openCapt(f.get('qId')||null);editingCapt=d.editingCapt||editingCapt;}
   else if(d.dialog==='visitDialog'&&data.clients.length)openVisit(f.get('vId')||null);
+  else if(d.dialog==='taskDialog')openTask(f.get('tId')||null);
   else if(d.settings)settingsDirty=true;
   else return;
   const root=$('dialog.sheet[open]')||$('#settingsForm');
@@ -878,6 +932,7 @@ function restoreDraft(d){
   if(d.dialog==='clientDialog'){setStage(f.get('cStage'));setPriority(f.get('cPriority'));renderCodes();renderLog();calcCommission();}
   if(d.dialog==='captDialog'){setCaptStage(f.get('qStage'));updateDocsCount();renderCaptLog();}
   if(d.dialog==='visitDialog')setVisitStatus(f.get('vStatus'));
+  if(d.dialog==='taskDialog')setTaskType(f.get('tType'));
   if(d.dialog)dirty=true;
 }
 
@@ -908,10 +963,10 @@ function messageFor(r,kind){
   openAi(`Mensaje para ${r.name}`,`${AI_CONTEXT()}\nEscribe un solo mensaje de WhatsApp de seguimiento para ${kind==='capt'?'este propietario, para avanzar con la captación o mantenerlo informado':'este cliente'}. Según su etapa y su historial, cercano y respetuoso, de usted, de 2 a 4 frases, sin presionar y con una pregunta concreta al final. Responde solo con el texto del mensaje.\n<datos>${JSON.stringify(info)}</datos>`,r,kind);
 }
 function planDay(){
-  const {late,today,capts,visits,fresh}=todayData();
+  const {late,today,capts,visits,fresh,tasks}=todayData();
   const cl=c=>({nombre:c.name,seguimiento:c.followUp,etapa:STAGE_LABEL[c.stage],interes:c.priority,busca:wantText(c),notas:c.notes.slice(0,300),ultimo:lastLogs(c).slice(0,2)});
-  const info={clientes_atrasados:late.slice(0,25).map(cl),clientes_hoy:today.slice(0,25).map(cl),captaciones_por_seguir:capts.slice(0,25).map(k=>({propietario:k.name,seguimiento:k.followUp,etapa:CAPT_LABEL[k.stage],inmueble:captText(k),ultimo:lastLogs(k).slice(0,2)})),
+  const info={mis_pendientes_y_reuniones:tasks.slice(0,40).map(t=>({que:t.title,tipo:TASK_TYPES[t.type][1],fecha:t.date,nota:t.note})),clientes_atrasados:late.slice(0,25).map(cl),clientes_hoy:today.slice(0,25).map(cl),captaciones_por_seguir:capts.slice(0,25).map(k=>({propietario:k.name,seguimiento:k.followUp,etapa:CAPT_LABEL[k.stage],inmueble:captText(k),ultimo:lastLogs(k).slice(0,2)})),
     visitas_7_dias:visits.slice(0,25).map(v=>({cliente:clientById(v.clientId)?.name,fecha:v.date,codigo:v.code,nota:v.note})),nuevos_sin_contactar:fresh.slice(0,15).map(cl)};
-  openAi('Mi día',`${AI_CONTEXT()}\nArma el plan de trabajo de hoy. Texto simple, sin markdown ni tablas: una frase de resumen y luego una lista numerada y corta, en orden de importancia (primero visitas de hoy y clientes calientes atrasados), con el nombre y qué hacer con cada uno.\n<datos>${JSON.stringify(info)}</datos>`);
+  openAi('Mi día',`${AI_CONTEXT()}\nArma el plan de trabajo de hoy. Texto simple, sin markdown ni tablas: una frase de resumen y luego una lista numerada y corta, en orden de importancia (primero lo que tiene hora: reuniones y visitas de hoy; después clientes calientes atrasados), con el nombre y qué hacer con cada uno.\n<datos>${JSON.stringify(info)}</datos>`);
 }
 document.addEventListener('DOMContentLoaded',init);
