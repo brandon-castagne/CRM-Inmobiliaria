@@ -285,19 +285,7 @@
         </section>
 
         <section class="group">
-          <h3>Inmueble</h3>
-          <div class="grid2">
-            <label>Operación<select id="qOperation"><option value="venta">Venta</option><option value="alquiler">Alquiler</option><option value="anticretico">Anticrético</option></select></label>
-            <label>Tipo<select id="qType"><option value="casa">Casa</option><option value="departamento">Departamento</option><option value="terreno">Terreno</option><option value="local">Local comercial</option><option value="oficina">Oficina</option><option value="cuarto">Cuarto</option></select></label>
-          </div>
-          <label>Zona<input id="qZone" maxlength="100" autocomplete="off" /></label>
-          <label>Dirección o referencia<input id="qAddress" maxlength="200" autocomplete="off" /></label>
-          <div class="grid2 budget">
-            <label>Precio<input id="qPrice" type="number" inputmode="numeric" min="0" step="1" /></label>
-            <label>Moneda<select id="qCurrency"><option>USD</option><option>Bs</option></select></label>
-          </div>
-          <label>Código DOM <span class="hint">cuando ya esté publicada</span><input id="qCode" placeholder="123 o DOM-000123" maxlength="12" inputmode="numeric" /></label>
-          <label class="check"><input type="checkbox" id="qExclusive" /> Captación en exclusiva</label>
+          <label>Características del inmueble<textarea id="qFeatures" rows="5" maxlength="3000" placeholder="Ej.: Casa en venta, zona Las Américas, 3 dormitorios, 2 baños, garaje. 120.000 USD."></textarea></label>
         </section>
 
         <section class="group">
@@ -326,6 +314,8 @@
             <div class="stack">
               <label>Celular alternativo<input id="qPhone2" type="tel" inputmode="tel" maxlength="20" /></label>
               <label>Comisión acordada (%)<input id="qPct" type="number" inputmode="decimal" min="0" max="100" step="0.1" /></label>
+              <label>Código DOM <span class="hint">cuando ya esté publicada</span><input id="qCode" placeholder="123 o DOM-000123" maxlength="12" inputmode="numeric" /></label>
+              <label class="check"><input type="checkbox" id="qExclusive" /> Captación en exclusiva</label>
             </div>
           </details>
         </section>
