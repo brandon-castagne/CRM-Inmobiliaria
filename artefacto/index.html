@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0d1b19" />
   <meta name="color-scheme" content="dark" />
   <title>Mi CRM de Clientes</title>
-  <meta name="claude:search" content="CRM personal para un asesor inmobiliario, pensado para el celular y en modo oscuro. Lleva clientes, captaciones con propietarios, agenda de pendientes, reuniones y visitas, y seguimientos, y arma un reporte semanal de KPI con tortas. También pide a Claude mensajes de WhatsApp y el plan del día. Otros nombres: agenda de clientes, embudo de ventas, sales pipeline, real estate CRM." />
+  <meta name="claude:search" content="CRM personal para un asesor inmobiliario, pensado para el celular y en modo oscuro. Lleva clientes, captaciones con propietarios, agenda de pendientes, reuniones y visitas, y seguimientos, y arma un reporte semanal de KPI con tortas. Copia las citas a Google Calendar para recibir avisos. También pide a Claude mensajes de WhatsApp y el plan del día. Otros nombres: agenda de clientes, embudo de ventas, sales pipeline, real estate CRM." />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -75,6 +75,7 @@
     <!-- VISITAS -->
     <section id="visitsView" class="view">
       <div class="segmented" id="visitTabs"><button data-v="next" class="on">Por hacer</button><button data-v="past">Hecho</button></div>
+      <div id="calNote" class="card cal-note" hidden></div>
       <div id="visitList"></div>
     </section>
 
@@ -134,6 +135,11 @@
         <label class="check"><input type="checkbox" id="setAutoLog" /> Anotar en el historial cada vez que toco WhatsApp o Llamar</label>
         <button class="primary" type="submit">Guardar ajustes</button>
       </form>
+      <div class="card">
+        <h3>Avisos en Google Calendar</h3>
+        <p class="muted small">Tus visitas y pendientes con hora se copian a tu calendario y el celular te avisa 1 hora y 10 minutos antes. Solo va el título y la hora: nunca celulares, códigos ni direcciones. Cambia las citas siempre desde aquí.</p>
+        <div id="calBox"></div>
+      </div>
       <div class="card" id="syncBox">
         <h3>Usarlo desde otro chat de Claude</h3>
         <p class="muted small">Pega estas instrucciones en un chat nuevo y pídele cosas como «¿qué tengo que hacer hoy?» o «anota que Ana quiere ver el DOM-000123».</p>
@@ -157,6 +163,16 @@ Reglas
 • Si cambias stage, cambia también stageDate. Si una captación pasa a captada, pon capturedAt. Si un cliente pasa a cerrado, pídeme los datos de closing.
 • No borres nada sin preguntarme.
 • Las visitas a propiedades con un cliente van en visits; todo lo demás que me toque hacer va en tasks. Al terminar una, pon done en true y doneAt con la hora.
+• Si digo una hora exacta para llamar o escribir a alguien («llamarla mañana a las 10»), pon el followUp y crea además un task tipo llamada con esa hora, para que me llegue el aviso.
+• El código de propiedad es opcional en las visitas. No me pidas códigos, direcciones exactas ni datos del dueño que yo no haya dicho.
+
+Avisos en Google Calendar
+Si tienes conectado mi Google Calendar, cada visita programada y cada task con hora lleva un evento en mi calendario principal:
+• Título: el title del task, o solo «Visita» («Visita con» y el primer nombre si calNames es true en config/settings). Nunca celulares, códigos, direcciones ni notas.
+• Zona America/La_Paz; 1 hora las visitas y reuniones, 30 minutos lo demás; visibilidad privada; avisos popup a 60 y a 10 minutos.
+• Descripción: «Detalles en Mi CRM. Ref: CRMREF-tasks-&lt;id&gt;» o «CRMREF-visits-&lt;id&gt;», con el id del documento.
+• Antes de crear, busca esa referencia para no duplicar. Si la cita cambia, cambia ese mismo evento; si se cancela o termina antes de la hora, bórralo. No toques eventos sin CRMREF.
+Si no tienes Google Calendar, guarda igual la cita: el CRM crea el aviso cuando lo abro.
 
 Cuando pregunte qué tengo que hacer hoy: pendientes y reuniones (tasks sin done) atrasados y de hoy, visitas programadas de hoy, seguimientos (followUp) atrasados y de hoy de clientes y captaciones activos, y clientes nuevos sin contactar, en orden de importancia.</pre></details></div>
         <p class="muted small">Tus datos se guardan en este artefacto. Mantenlo privado: no lo compartas con nadie.</p>
@@ -380,6 +396,7 @@ Cuando pregunte qué tengo que hacer hoy: pendientes y reuniones (tasks sin done
             <label>Día<input id="tDate" type="date" /></label>
             <label>Hora (opcional)<input id="tTime" type="time" /></label>
           </div>
+          <p class="muted small" id="timeHint" hidden>🔔 Si pones hora, Google Calendar te avisa 1 hora y 10 minutos antes.</p>
           <label>Notas<textarea id="tNote" rows="3" maxlength="1000"></textarea></label>
         </section>
         <button type="button" class="secondary full" id="taskToVisit">🏠 Es una visita a una propiedad</button>
@@ -399,7 +416,7 @@ Cuando pregunte qué tengo que hacer hoy: pendientes y reuniones (tasks sin done
         <input type="hidden" id="vId" />
         <section class="group">
           <label>Cliente*<select id="vClient"></select></label>
-          <label>Código de propiedad*<input id="vCode" placeholder="123 o DOM-000123" maxlength="12" inputmode="numeric" /></label>
+          <label>Código de propiedad (opcional)<input id="vCode" placeholder="123 o DOM-000123" maxlength="12" inputmode="numeric" /></label>
           <label>Fecha y hora*<input id="vDate" type="datetime-local" /></label>
           <div class="field"><span class="field-label">Estado</span>
             <input type="hidden" id="vStatus" />
@@ -433,6 +450,7 @@ Cuando pregunte qué tengo que hacer hoy: pendientes y reuniones (tasks sin done
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="calendario.js"></script>
   <script src="app.js"></script>
   <script src="nube.js"></script>
 </body>

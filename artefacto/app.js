@@ -1,6 +1,6 @@
 'use strict';
 /* Mi CRM dentro de Claude — los datos viven en la base del artefacto (ver nube.js) */
-const APP_VERSION='3.1 (Claude)';
+const APP_VERSION='3.2 (Claude)';
 const STAGES=[['nuevo','Nuevo'],['contactado','Contactado'],['visita','Visita'],['negociando','Negociando'],['cerrado','Cerrado'],['perdido','Perdido']];
 const STAGE_LABEL=Object.fromEntries(STAGES);
 const ACTIVE_STAGES=['nuevo','contactado','visita','negociando'];
@@ -16,7 +16,7 @@ const TYPE_FULL=Object.fromEntries(TYPES);
 const TASK_TYPES={tarea:['📌','Pendiente'],reunion:['🤝','Reunión'],llamada:['📞','Llamada'],tramite:['📄','Trámite']};
 const LOG_ICON={whatsapp:'💬',llamada:'📞',visita:'🏠',reunion:'🤝',nota:'📝',etapa:'➡️'};
 const PRIORITY_ORDER={caliente:0,tibia:1,fria:2};
-const DEFAULT_SETTINGS={name:'',rate:6.96,commission:3,followDays:3,greeting:'Hola {nombre}, ',autoLog:true};
+const DEFAULT_SETTINGS={name:'',rate:6.96,commission:3,followDays:3,greeting:'Hola {nombre}, ',autoLog:true,calendar:false,calNames:false};
 
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -49,7 +49,7 @@ function sanitize(d){
   return out;
 }
 let data=emptyData();
-function saveData(){Nube.save();}
+function saveData(){Nube.save();Calendario.soon();}
 const S=()=>data.settings;
 const clientById=id=>data.clients.find(c=>c.id===id);
 const captById=id=>data.captations.find(k=>k.id===id);
@@ -472,7 +472,7 @@ const monthShort=new Intl.DateTimeFormat('es-BO',{month:'short'});
 function visitItem(v){
   const c=clientById(v.clientId),d=new Date(v.date),past=v.status==='programada'&&v.date<nowISO();
   const badge=past?'<span class="badge late">¿Se realizó?</span>':`<span class="badge ${v.status==='realizada'?'done':v.status==='programada'?'':'off'}">${VISIT_LABEL[v.status]}</span>`;
-  return `<div class="item" data-visit="${v.id}"><div class="avatar visit"><b>${d.getDate()}</b>${esc(monthShort.format(d).replace('.',''))}</div><div class="item-main"><strong>${esc(c?c.name:'(cliente eliminado)')}</strong><span class="meta">${badge}<span class="badge">${esc(v.code)}</span></span><small>${esc(whenLabel(v.date))}${v.note?' · '+esc(v.note):''}</small></div>${c?contactButtons(c,'client',false):''}</div>`;
+  return `<div class="item" data-visit="${v.id}"><div class="avatar visit"><b>${d.getDate()}</b>${esc(monthShort.format(d).replace('.',''))}</div><div class="item-main"><strong>${esc(c?c.name:'(cliente eliminado)')}</strong><span class="meta">${badge}${v.code?`<span class="badge">${esc(v.code)}</span>`:''}</span><small>${esc(whenLabel(v.date))}${v.note?' · '+esc(v.note):''}</small></div>${c?contactButtons(c,'client',false):''}</div>`;
 }
 const isTaskLate=t=>!t.done&&!!t.date&&(t.date.length===10?t.date<todayStr():t.date<nowISO());
 /* "2026-01-31" se lee como hora local, no UTC. */
@@ -488,6 +488,7 @@ function taskItem(t,withDay){
   return `<div class="item${t.done?' is-done':''}" data-task="${esc(t.id)}"><div class="avatar" aria-hidden="true">${emoji}</div><div class="item-main"><strong>${esc(t.title)}</strong><span class="meta">${isTaskLate(t)?'<span class="badge late">Atrasado</span>':''}<span class="badge">${label}</span></span>${when||t.note?`<small>${esc([when,t.note].filter(Boolean).join(' · '))}</small>`:''}</div><div class="item-actions"><button type="button" class="round check-btn${t.done?' on':''}" data-task-done="${esc(t.id)}" aria-pressed="${t.done}" aria-label="${t.done?'Volver a pendiente':'Marcar como hecho'}: ${esc(t.title)}">✓</button></div></div>`;
 }
 function renderVisits(){
+  Calendario.paint();
   const t0=todayStr(),next=visitTab==='next',rows=[];
   data.visits.forEach(v=>{if((v.status==='programada')===next)rows.push({date:v.date,html:()=>visitItem(v)});});
   data.tasks.forEach(t=>{if(!t.done===next)rows.push({date:next?t.date:t.doneAt||t.date||t.updatedAt,html:()=>taskItem(t)});});
@@ -536,15 +537,15 @@ function openVisit(id,clientId){
 }
 function saveVisit(){
   if(!$('#vClient').value){toast('Elige el cliente');$('#vClient').focus();return false;}
-  const code=normalizeCode($('#vCode').value);if(!code){toast('Código no válido (ej.: 123 o DOM-000123)');$('#vCode').focus();return false;}
+  const rawCode=$('#vCode').value.trim(),code=rawCode?normalizeCode(rawCode):'';if(rawCode&&!code){toast('Código no válido (ej.: 123 o DOM-000123)');$('#vCode').focus();return false;}
   if(!$('#vDate').value){toast('Elige fecha y hora');$('#vDate').focus();return false;}
   const id=$('#vId').value||uid(),prev=data.visits.find(v=>v.id===id),now=nowISO();
   const v={id,clientId:$('#vClient').value,code,date:$('#vDate').value,status:$('#vStatus').value,note:$('#vNote').value.trim(),updatedAt:now};
   const c=clientById(v.clientId);
   if(c){
-    if(!c.properties.some(p=>p.code===code))c.properties.push({code,note:'Visita',date:todayStr()});
+    if(code&&!c.properties.some(p=>p.code===code))c.properties.push({code,note:'Visita',date:todayStr()});
     if(!prev&&['nuevo','contactado'].includes(c.stage)){c.log.push({id:uid(),type:'etapa',date:now,note:`Etapa: ${STAGE_LABEL[c.stage]} → Visita`});c.stage='visita';c.stageDate=now;}
-    if(v.status!=='programada'&&(!prev||prev.status!==v.status))c.log.push({id:uid(),type:'visita',date:now,note:`Visita ${code}: ${VISIT_LABEL[v.status]}${v.note?' — '+v.note:''}`});
+    if(v.status!=='programada'&&(!prev||prev.status!==v.status))c.log.push({id:uid(),type:'visita',date:now,note:`Visita${code?' '+code:''}: ${VISIT_LABEL[v.status]}${v.note?' — '+v.note:''}`});
     c.updatedAt=now;
   }
   if(prev)Object.assign(prev,v);else data.visits.push(v);
@@ -735,6 +736,7 @@ function renderStats(){
 /* ---------- Ajustes y respaldos ---------- */
 let settingsDirty=false;
 function renderSettings(){
+  if(!$('#calBox').contains(document.activeElement))Calendario.paint();
   $('#appVersion').textContent='versión '+APP_VERSION;if(settingsDirty)return;
   const s=S();$('#setName').value=s.name||'';$('#setRate').value=s.rate;$('#setCommission').value=s.commission;$('#setFollowDays').value=s.followDays;$('#setGreeting').value=s.greeting||'';$('#setAutoLog').checked=!!s.autoLog;
 }
@@ -888,7 +890,7 @@ function init(){
 
 /* ---------- Conexión con los datos ---------- */
 let loadMsg='Cargando tus datos…';
-function refresh(){if(!$$('dialog[open]').length)render();}
+function refresh(){Calendario.soon();if(!$$('dialog[open]').length)render();}
 function onCloud(state,err){
   const l=$('#lastSavedLabel');
   const text={slow:'Sin respuesta todavía…',ready:'Al día',saving:'Guardando…',
@@ -898,12 +900,13 @@ function onCloud(state,err){
   if(state==='slow')loadMsg='Está tardando. Revisa tu internet; en cuanto responda aparecen tus datos.';
   if(state==='unavailable')loadMsg='Tus datos solo se abren dentro de Claude y con tu cuenta.';
   if(state==='lost')loadMsg='Se cortó la conexión con tus datos. Vuelve a abrir la página.';
-  if(state==='ready'){const d=pendingDraft;pendingDraft=null;showView(d?.view||currentView);if(d)restoreDraft(d);}
+  if(state==='ready'){const d=pendingDraft;pendingDraft=null;showView(d?.view||currentView);if(d)restoreDraft(d);Calendario.soon();}
   else if(!Nube.ready)refresh();
 }
 function startCloud(){
   const h=window.claude?.hot,go=d=>{pendingDraft=d&&d.view?d:null;showView('todayView');Nube.start(refresh,onCloud);};
   if(h?.ready)h.ready(go);else go(h?.data);
+  Calendario.start();
   window.claude?.use?.('downloads').then(d=>{downloads=d;});
   window.claude?.use?.('sample').then(x=>{sampler=x;$('#aiClient').hidden=$('#aiCapt').hidden=!x;refresh();});
 }

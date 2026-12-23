@@ -235,3 +235,5 @@ dialog.mini::backdrop{background:rgba(0,0,0,.6)}
 .is-done strong{text-decoration:line-through;color:var(--muted)}
 #visitList .block{margin-bottom:18px}
 #newTaskBtn{margin-top:12px}
+.cal-note{display:grid;gap:10px;margin-bottom:14px}
+.cal-note:has(>button:only-child){padding:0;border:0;background:none;box-shadow:none}
